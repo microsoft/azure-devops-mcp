@@ -175,7 +175,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
 
         if (action === "get") {
           if (!id) return { content: [{ type: "text", text: "id is required for get" }], isError: true };
-          if (fields && fields.length > 0 && expand != null) {
+          if (fields && fields.length > 0 && expand != null && expand.toLowerCase() !== "none") {
             return {
               content: [{ type: "text", text: "`fields` and `expand` cannot be combined for get; drop `fields` to get relations" }],
               isError: true,
