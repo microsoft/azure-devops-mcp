@@ -928,6 +928,27 @@ describe("configureWorkItemTools", () => {
       expect(result.content[0].text).toBe(JSON.stringify(_mockWorkItem, null, 2));
     });
 
+    it("should allow fields and expand None together", async () => {
+      configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
+
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item");
+      if (!call) throw new Error("wit_work_item tool not registered");
+      const [, , , handler] = call;
+
+      (mockWorkItemTrackingApi.getWorkItem as jest.Mock).mockResolvedValue(_mockWorkItem);
+
+      const result = await handler({
+        action: "get",
+        id: 12,
+        fields: ["System.Title", "System.State"],
+        expand: "None",
+        project: "Contoso",
+      });
+
+      expect(mockWorkItemTrackingApi.getWorkItem).toHaveBeenCalledWith(12, ["System.Title", "System.State"], undefined, "None", "Contoso");
+      expect(result.isError).not.toBe(true);
+    });
+
     it("should return an error when both fields and expand are provided", async () => {
       configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
@@ -948,7 +969,8 @@ describe("configureWorkItemTools", () => {
 
       expect(mockWorkItemTrackingApi.getWorkItem).not.toHaveBeenCalled();
       expect(result.isError).toBe(true);
-      expect(result.content[0].text).toBe("`fields` and `expand` cannot be combined for get; drop `fields` to get relations");
+      expect(result.content[0].text).toContain("`fields` and `expand` cannot be combined for get");
+      expect(result.content[0].text).toContain("remove one");
     });
   });
 
@@ -5737,7 +5759,7 @@ describe("configureWorkItemTools", () => {
       });
 
       expect(result.content[0].text).toContain('"truncated": true');
-      expect(result.content[0].text).toContain("Raise top to retrieve more results");
+      expect(result.content[0].text).toContain("Raise the top argument to retrieve more results");
     });
 
     it("should indicate when link query relations reach the top limit", async () => {
@@ -5778,25 +5800,6 @@ describe("configureWorkItemTools", () => {
       });
 
       expect(result.content[0].text).not.toContain('"truncated": true');
-    });
-
-    it("should return a non-object WIQL result without annotating it", async () => {
-      configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
-
-      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_query");
-      if (!call) throw new Error("wit_query tool not registered");
-      const [, , , handler] = call;
-
-      (mockWorkItemTrackingApi.queryByWiql as jest.Mock).mockResolvedValue(null);
-
-      const result = await handler({
-        action: "wiql",
-        project: "Contoso",
-        wiql: "SELECT [System.Id] FROM WorkItems",
-        top: 50,
-      });
-
-      expect(result.content[0].text).toContain("null");
     });
 
     it("should call queryByWiql with all optional params when provided", async () => {

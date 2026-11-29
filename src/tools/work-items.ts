@@ -177,7 +177,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
           if (!id) return { content: [{ type: "text", text: "id is required for get" }], isError: true };
           if (fields && fields.length > 0 && expand != null && expand.toLowerCase() !== "none") {
             return {
-              content: [{ type: "text", text: "`fields` and `expand` cannot be combined for get; drop `fields` to get relations" }],
+              content: [{ type: "text", text: "`fields` and `expand` cannot be combined for get; remove one" }],
               isError: true,
             };
           }
@@ -390,17 +390,13 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
           const workItemApi = await getReadReplicaWorkItemTrackingApi(connection);
           const teamContext = { project: resolvedProject, team };
           const queryResult = await workItemApi.queryByWiql({ query: wiql }, teamContext, timePrecision, top);
-          if (!queryResult || typeof queryResult !== "object") {
-            return createExternalContentResponse(queryResult, "wiql query results");
-          }
-          const resultData = queryResult as unknown as { workItems?: unknown[]; workItemRelations?: unknown[] };
-          const resultCount = Array.isArray(resultData.workItems) ? resultData.workItems.length : Array.isArray(resultData.workItemRelations) ? resultData.workItemRelations.length : 0;
+          const resultCount = queryResult?.workItems !== undefined ? queryResult.workItems.length : (queryResult?.workItemRelations?.length ?? 0);
           if (top > 0 && resultCount === top) {
             return createExternalContentResponse(
               {
-                ...resultData,
+                ...queryResult,
                 truncated: true,
-                note: `The result reached the requested top limit of ${top}. Raise top to retrieve more results.`,
+                note: `The result reached the requested top limit of ${top}. Raise the top argument to retrieve more results.`,
               },
               "wiql query results"
             );
