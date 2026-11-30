@@ -175,12 +175,14 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
 
         if (action === "get") {
           if (!id) return { content: [{ type: "text", text: "id is required for get" }], isError: true };
-          let effectiveExpand = expand;
-          if (fields && fields.length > 0 && effectiveExpand != null) {
-            effectiveExpand = "none";
+          if (fields && fields.length > 0 && expand != null && expand.toLowerCase() !== "none") {
+            return {
+              content: [{ type: "text", text: "`fields` and `expand` cannot be combined for get; remove one" }],
+              isError: true,
+            };
           }
           const workItemApi = await connection.getWorkItemTrackingApi();
-          const workItem = await workItemApi.getWorkItem(id, fields, asOf, effectiveExpand as unknown as WorkItemExpand, resolvedProject);
+          const workItem = await workItemApi.getWorkItem(id, fields, asOf, expand as unknown as WorkItemExpand, resolvedProject);
           return { content: [{ type: "text", text: JSON.stringify(workItem, null, 2) }] };
         }
 
@@ -388,6 +390,17 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
           const workItemApi = await getReadReplicaWorkItemTrackingApi(connection);
           const teamContext = { project: resolvedProject, team };
           const queryResult = await workItemApi.queryByWiql({ query: wiql }, teamContext, timePrecision, top);
+          const resultCount = queryResult?.workItems !== undefined ? queryResult.workItems.length : (queryResult?.workItemRelations?.length ?? 0);
+          if (top > 0 && resultCount === top) {
+            return createExternalContentResponse(
+              {
+                ...queryResult,
+                truncated: true,
+                note: `The result reached the requested top limit of ${top}. Raise the top argument to retrieve more results.`,
+              },
+              "wiql query results"
+            );
+          }
           return createExternalContentResponse(queryResult, "wiql query results");
         }
 
