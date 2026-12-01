@@ -49,6 +49,7 @@ interface WorkItemTrackingApiMock {
   getComments: jest.Mock;
   addComment: jest.Mock;
   getRevisions: jest.Mock;
+  queryWorkItemsForArtifactUris: jest.Mock;
   updateWorkItem: jest.Mock;
   createWorkItem: jest.Mock;
   getWorkItemType: jest.Mock;
@@ -96,6 +97,7 @@ describe("configureWorkItemTools", () => {
       getComments: jest.fn(),
       addComment: jest.fn(),
       getRevisions: jest.fn(),
+      queryWorkItemsForArtifactUris: jest.fn(),
       updateWorkItem: jest.fn(),
       createWorkItem: jest.fn(),
       getWorkItemType: jest.fn(),
@@ -122,6 +124,147 @@ describe("configureWorkItemTools", () => {
     it("registers core tools on the server", () => {
       configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
       expect(server.tool as jest.Mock).toHaveBeenCalled();
+    });
+  });
+
+  describe("wit_work_item.list_for_artifact", () => {
+    const branchUri = "vstfs:///Git/Ref/project%2Frepo%2FGBmain";
+    const pullRequestUri = "vstfs:///Git/PullRequestId/project%2Frepo%2F42";
+
+    function getHandler() {
+      configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([name]) => name === "wit_work_item");
+      if (!call) throw new Error("wit_work_item not registered");
+      return call[3] as (params: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>;
+    }
+
+    it("queries multiple artifact URIs without fetching fields", async () => {
+      const handler = getHandler();
+      const artifactUris = [branchUri, pullRequestUri];
+      const queryResult = { artifactUrisQueryResult: { [branchUri]: [{ id: 123, url: "https://example.com/123" }], [pullRequestUri]: [] } };
+      mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockResolvedValue(queryResult);
+
+      const result = await handler({ action: "list_for_artifact", project: "P", artifactUris });
+
+      expect(mockWorkItemTrackingApi.queryWorkItemsForArtifactUris).toHaveBeenCalledWith({ artifactUris }, "P");
+      expect(mockWorkItemTrackingApi.getWorkItemsBatch).not.toHaveBeenCalled();
+      expect(JSON.parse(result.content[0].text)).toEqual(queryResult);
+    });
+
+    it("treats an empty fields array as a request for references", async () => {
+      const handler = getHandler();
+      const queryResult = { artifactUrisQueryResult: { [branchUri]: [{ id: 123 }] } };
+      mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockResolvedValue(queryResult);
+
+      const result = await handler({ action: "list_for_artifact", project: "P", artifactUris: [branchUri], fields: [] });
+
+      expect(JSON.parse(result.content[0].text)).toEqual(queryResult);
+      expect(mockWorkItemTrackingApi.getWorkItemsBatch).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, []])("rejects missing or empty artifact URIs: %s", async (artifactUris) => {
+      const handler = getHandler();
+      const result = await handler({ action: "list_for_artifact", project: "P", artifactUris });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("artifactUris is required for list_for_artifact");
+      expect(mockWorkItemTrackingApi.queryWorkItemsForArtifactUris).not.toHaveBeenCalled();
+    });
+
+    it.each(["accept", "decline"] as const)("handles %s project selection", async (selection) => {
+      const handler = getHandler();
+      mockConnection.getCoreApi.mockResolvedValue({ getProjects: jest.fn().mockResolvedValue([{ id: "project-id", name: "Contoso" }]) });
+      (server.server.elicitInput as jest.Mock).mockResolvedValue(selection === "accept" ? { action: "accept", content: { project: "Contoso" } } : { action: "decline" });
+      const queryResult = { artifactUrisQueryResult: { [branchUri]: [] } };
+      mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockResolvedValue(queryResult);
+
+      const result = await handler({ action: "list_for_artifact", artifactUris: [branchUri] });
+
+      if (selection === "accept") {
+        expect(mockWorkItemTrackingApi.queryWorkItemsForArtifactUris).toHaveBeenCalledWith({ artifactUris: [branchUri] }, "Contoso");
+        expect(JSON.parse(result.content[0].text)).toEqual(queryResult);
+      } else {
+        expect(result.content[0].text).toBe("Project selection cancelled.");
+        expect(mockWorkItemTrackingApi.queryWorkItemsForArtifactUris).not.toHaveBeenCalled();
+      }
+    });
+
+    it.each([
+      ["no matches", { artifactUrisQueryResult: { [branchUri]: [] } }],
+      ["no result map", {}],
+      ["references without IDs", { artifactUrisQueryResult: { [branchUri]: [{ url: "https://example.com/work-item" }] } }],
+    ])("returns %s without fetching work item fields", async (_case, queryResult) => {
+      const handler = getHandler();
+      mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockResolvedValue(queryResult);
+
+      const result = await handler({ action: "list_for_artifact", project: "P", artifactUris: [branchUri], fields: ["System.Title"] });
+
+      expect(JSON.parse(result.content[0].text)).toEqual(queryResult);
+      expect(mockWorkItemTrackingApi.getWorkItemsBatch).not.toHaveBeenCalled();
+    });
+
+    it("hydrates shared matches once and preserves references without returned work items", async () => {
+      const handler = getHandler();
+      const sharedReference = { id: 123, url: "https://example.com/123" };
+      const missingReference = { id: 456, url: "https://example.com/456" };
+      const noIdReference = { url: "https://example.com/no-id" };
+      const workItem = { id: 123, fields: { "System.Title": "Fix issue" } };
+      mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockResolvedValue({
+        artifactUrisQueryResult: { [branchUri]: [sharedReference, missingReference, noIdReference], [pullRequestUri]: [sharedReference] },
+      });
+      mockWorkItemTrackingApi.getWorkItemsBatch.mockResolvedValue([workItem, { fields: { "System.Title": "No ID" } }]);
+
+      const result = await handler({
+        action: "list_for_artifact",
+        project: "P",
+        artifactUris: [branchUri, pullRequestUri],
+        fields: ["System.Title"],
+      });
+
+      expect(mockWorkItemTrackingApi.getWorkItemsBatch).toHaveBeenCalledWith({ ids: [123, 456], fields: ["System.Title"] }, "P");
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        artifactUrisQueryResult: { [branchUri]: [workItem, missingReference, noIdReference], [pullRequestUri]: [workItem] },
+      });
+    });
+
+    it.each(["query", "batch"] as const)("reports %s client errors", async (failure) => {
+      const handler = getHandler();
+      mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockResolvedValue({ artifactUrisQueryResult: { [branchUri]: [{ id: 123 }] } });
+      if (failure === "query") {
+        mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockRejectedValue(new Error("Query failed"));
+      } else {
+        mockWorkItemTrackingApi.getWorkItemsBatch.mockRejectedValue(new Error("Batch failed"));
+      }
+
+      const result = await handler({ action: "list_for_artifact", project: "P", artifactUris: [branchUri], fields: ["System.Title"] });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe(`Error retrieving work items for artifact URIs: ${failure === "query" ? "Query failed" : "Batch failed"}`);
+    });
+
+    it("accepts a pull request URI and validates artifact URIs through MCP", async () => {
+      const provider = new McpServer({ name: "artifact-test", version: "1.0.0" });
+      const client = new Client({ name: "artifact-client", version: "1.0.0" });
+      configureWorkItemTools(provider, tokenProvider, connectionProvider, userAgentProvider);
+      const [clientTransport, providerTransport] = InMemoryTransport.createLinkedPair();
+      await Promise.all([provider.connect(providerTransport), client.connect(clientTransport)]);
+      try {
+        const queryResult = { artifactUrisQueryResult: { [pullRequestUri]: [{ id: 123 }] } };
+        mockWorkItemTrackingApi.queryWorkItemsForArtifactUris.mockResolvedValue(queryResult);
+
+        const result = await client.callTool({ name: "wit_work_item", arguments: { action: "list_for_artifact", project: "P", artifactUris: [pullRequestUri] } });
+
+        expect(result.isError).not.toBe(true);
+        expect(result.content).toEqual([{ type: "text", text: JSON.stringify(queryResult, null, 2) }]);
+        expect(mockWorkItemTrackingApi.queryWorkItemsForArtifactUris).toHaveBeenCalledWith({ artifactUris: [pullRequestUri] }, "P");
+
+        const invalid = await client.callTool({ name: "wit_work_item", arguments: { action: "list_for_artifact", project: "P", artifactUris: [""] } });
+        expect(invalid.isError).toBe(true);
+        expect(mockWorkItemTrackingApi.queryWorkItemsForArtifactUris).toHaveBeenCalledTimes(1);
+      } finally {
+        await client.close();
+        await provider.close();
+      }
     });
   });
 
