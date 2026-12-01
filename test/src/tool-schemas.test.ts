@@ -90,6 +90,16 @@ describe("tool schemas over MCP", () => {
     const { tools } = await client.listTools();
 
     expect(tools.map(({ name }) => name).sort()).toEqual(Object.keys(TOOL_ANNOTATIONS).sort());
+    expect(
+      tools
+        .filter(({ name }) => name.startsWith("core_"))
+        .map(({ name, title }) => [name, title])
+        .sort()
+    ).toEqual([
+      ["core_get_identity_ids", "Get identity IDs"],
+      ["core_list_project_teams", "List project teams"],
+      ["core_list_projects", "List projects"],
+    ]);
     for (const tool of tools) {
       expect(tool.inputSchema).toMatchObject({ type: "object", properties: expect.any(Object) });
       expect(tool.annotations).toEqual(TOOL_ANNOTATIONS[tool.name]);
