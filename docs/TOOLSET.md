@@ -37,6 +37,7 @@ This page lists all available tools provided by the local Azure DevOps MCP serve
 | [wit_work_item](#wit_work_item)                                     | `my`                   | List work items relevant to the authenticated user                      |
 | [wit_work_item](#wit_work_item)                                     | `list_revisions`       | Get revision history of a work item                                     |
 | [wit_work_item](#wit_work_item)                                     | `list_for_iteration`   | Get work items in a specific team iteration                             |
+| [wit_work_item](#wit_work_item)                                     | `list_for_artifact`    | Find work items linked to artifact URIs                                 |
 | [wit_work_item](#wit_work_item)                                     | `get_type`             | Get metadata for a work item type                                       |
 | [wit_work_item_write](#wit_work_item_write)                         | `create`               | Create a new work item                                                  |
 | [wit_work_item_write](#wit_work_item_write)                         | `update`               | Patch fields and relations; supports `test /rev` concurrency            |
