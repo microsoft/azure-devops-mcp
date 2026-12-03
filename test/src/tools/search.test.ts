@@ -29,7 +29,7 @@ describe("search tools content spotlighting", () => {
 
   beforeEach(() => {
     originalFetch = global.fetch;
-    server = { tool: jest.fn() } as unknown as McpServer;
+    server = { tool: jest.fn().mockReturnValue({ update: jest.fn() }) } as unknown as McpServer;
     tokenProvider = jest.fn().mockResolvedValue("fake-token");
     mockGitApi = { getItem: jest.fn() };
     connectionProvider = jest.fn().mockResolvedValue({

@@ -33,7 +33,7 @@ describe("configureTestPlanTools", () => {
   let mockTestApi: ITestApi;
 
   beforeEach(() => {
-    server = { tool: jest.fn() } as unknown as McpServer;
+    server = { tool: jest.fn().mockReturnValue({ update: jest.fn() }) } as unknown as McpServer;
     tokenProvider = jest.fn().mockResolvedValue("test-token");
     userAgentProvider = jest.fn().mockReturnValue("test-agent");
     mockTestPlanApi = {

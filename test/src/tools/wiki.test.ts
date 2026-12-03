@@ -27,7 +27,7 @@ describe("configureWikiTools", () => {
   let mockWikiApi: WikiApiMock;
 
   beforeEach(() => {
-    server = { tool: jest.fn() } as unknown as McpServer;
+    server = { tool: jest.fn().mockReturnValue({ update: jest.fn() }) } as unknown as McpServer;
     tokenProvider = jest.fn();
     userAgentProvider = () => "Jest";
     mockWikiApi = {

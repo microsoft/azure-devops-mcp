@@ -2,6 +2,8 @@
 
 This page lists all available tools provided by the local Azure DevOps MCP server. Use it as a reference to understand what each tool does, what parameters it requires, and how tools are organized by functional area. The names below are the tool names registered by the server; MCP clients may display them with an additional server-specific prefix.
 
+Tools also advertise human-readable titles, such as "Get work items" and "Manage work items". Titles use sentence case and action-oriented wording; clients continue to call tools by the names below.
+
 ### Core
 
 | Tool                                                | Description                            |
