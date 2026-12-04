@@ -153,7 +153,7 @@ const PIPELINE_TOOLS = {
 
 function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
   // ─── pipelines_build ────────────────────────────────────────────────────────
-  server.tool(
+  const pipelinesBuildTool = server.tool(
     PIPELINE_TOOLS.pipelines_build,
     "Retrieve build data for a project. Use the action parameter to specify the operation.",
     {
@@ -269,9 +269,10 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  pipelinesBuildTool.update({ title: "Get builds" });
 
   // ─── pipelines_build_log ────────────────────────────────────────────────────
-  server.tool(
+  const pipelinesBuildLogTool = server.tool(
     PIPELINE_TOOLS.pipelines_build_log,
     "Retrieve build log data for a project. Use the action parameter to specify the operation.",
     {
@@ -309,9 +310,10 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  pipelinesBuildLogTool.update({ title: "Get build logs" });
 
   // ─── pipelines_definition ───────────────────────────────────────────────────
-  server.tool(
+  const pipelinesDefinitionTool = server.tool(
     PIPELINE_TOOLS.pipelines_definition,
     "Retrieve pipeline definition data for a project. Use the action parameter to specify the operation.",
     {
@@ -420,9 +422,10 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  pipelinesDefinitionTool.update({ title: "List pipeline definitions and revisions" });
 
   // ─── pipelines_run ──────────────────────────────────────────────────────────
-  server.tool(
+  const pipelinesRunTool = server.tool(
     PIPELINE_TOOLS.pipelines_run,
     "Retrieve pipeline run data for a project. Use the action parameter to specify the operation.",
     {
@@ -458,8 +461,9 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  pipelinesRunTool.update({ title: "Get pipeline runs" });
 
-  server.tool(
+  const pipelinesArtifactTool = server.tool(
     PIPELINE_TOOLS.pipelines_artifact,
     "Retrieve and download build artifacts. Use the action parameter to specify the operation.",
     {
@@ -574,29 +578,36 @@ function configurePipelineTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  pipelinesArtifactTool.update({ title: "List and download build artifacts" });
 
   // ─── pipelines_write ────────────────────────────────────────────────────────
-  server.tool(PIPELINE_TOOLS.pipelines_write, "Write operations for pipelines and builds. Use the action parameter to specify the operation.", pipelinesWriteShape, async (args) => {
-    try {
-      switch (args.action) {
-        case "run_pipeline":
-          return await runPipeline(args, connectionProvider);
-        case "create_pipeline":
-          return await createPipeline(args, connectionProvider);
-        case "rename_pipeline":
-          return await renamePipeline(args, connectionProvider);
-        case "update_build_stage":
-          return await updateBuildStage(args, connectionProvider, tokenProvider, userAgentProvider);
-        default: {
-          const unsupportedAction: never = args.action;
-          return errorResult(`Unknown action: ${unsupportedAction}. Supported actions: ${Object.keys(pipelinesWriteErrorPrefixes).sort().join(", ")}`);
+  const pipelinesWriteTool = server.tool(
+    PIPELINE_TOOLS.pipelines_write,
+    "Write operations for pipelines and builds. Use the action parameter to specify the operation.",
+    pipelinesWriteShape,
+    async (args) => {
+      try {
+        switch (args.action) {
+          case "run_pipeline":
+            return await runPipeline(args, connectionProvider);
+          case "create_pipeline":
+            return await createPipeline(args, connectionProvider);
+          case "rename_pipeline":
+            return await renamePipeline(args, connectionProvider);
+          case "update_build_stage":
+            return await updateBuildStage(args, connectionProvider, tokenProvider, userAgentProvider);
+          default: {
+            const unsupportedAction: never = args.action;
+            return errorResult(`Unknown action: ${unsupportedAction}. Supported actions: ${Object.keys(pipelinesWriteErrorPrefixes).sort().join(", ")}`);
+          }
         }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown error occurred";
+        return errorResult(`${pipelinesWriteErrorPrefixes[args.action]}${message}`);
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown error occurred";
-      return errorResult(`${pipelinesWriteErrorPrefixes[args.action]}${message}`);
     }
-  });
+  );
+  pipelinesWriteTool.update({ title: "Manage pipelines and builds" });
 }
 
 export { PIPELINE_TOOLS, configurePipelineTools, runPipeline, createPipeline, renamePipeline, updateBuildStage };

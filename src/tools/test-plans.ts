@@ -38,7 +38,7 @@ const TEST_PLAN_TOOLS = {
 
 function configureTestPlanTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider?: () => string) {
   // ─── testplan (read-only) ────────────────────────────────────────────
-  server.tool(
+  const testplanTool = server.tool(
     TEST_PLAN_TOOLS.testplan,
     "Retrieve paginated test plan, suite, and case data for a project. Use the action parameter to specify the operation. When a response includes a continuationToken, pass it back with the same action and query parameters to fetch the next batch; null token indicates the last batch.",
     {
@@ -174,9 +174,10 @@ function configureTestPlanTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  testplanTool.update({ title: "List test plans, suites, and cases" });
 
   // ─── testplan_show_test_results_from_build_id ──────────────────────────────────────
-  server.tool(
+  const testResultsFromBuildIdTool = server.tool(
     TEST_PLAN_TOOLS.test_results_from_build_id,
     "Gets a list of test results for a given project and build ID. Can filter by test outcome (e.g. Failed, Passed, Aborted). Returns test case titles, error messages, stack traces, and outcomes. Efficiently handles builds with large numbers of test runs.",
     {
@@ -247,9 +248,10 @@ function configureTestPlanTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  testResultsFromBuildIdTool.update({ title: "Get test results for a build" });
 
   // ─── testplan_test_plan_write ─────────────────────────────────────────────────────
-  server.tool(
+  const testplanTestPlanWriteTool = server.tool(
     TEST_PLAN_TOOLS.testplan_test_plan_write,
     "Write operations for test plans. Use the action parameter to specify the operation.",
     {
@@ -293,9 +295,10 @@ function configureTestPlanTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  testplanTestPlanWriteTool.update({ title: "Create test plan" });
 
   // ─── testplan_test_suite_write ────────────────────────────────────────────────────
-  server.tool(
+  const testplanTestSuiteWriteTool = server.tool(
     TEST_PLAN_TOOLS.testplan_test_suite_write,
     "Write operations for test suites. Use the action parameter to specify the operation.",
     {
@@ -382,9 +385,10 @@ function configureTestPlanTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  testplanTestSuiteWriteTool.update({ title: "Manage test suites" });
 
   // ─── testplan_test_case_write ─────────────────────────────────────────────────────
-  server.tool(
+  const testplanTestCaseWriteTool = server.tool(
     TEST_PLAN_TOOLS.testplan_test_case_write,
     "Write operations for test cases. Use the action parameter to specify the operation.",
     {
@@ -482,6 +486,7 @@ function configureTestPlanTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  testplanTestCaseWriteTool.update({ title: "Manage test cases" });
 }
 
 /*

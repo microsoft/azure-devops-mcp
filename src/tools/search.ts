@@ -17,7 +17,7 @@ const SEARCH_TOOLS = {
 };
 
 function configureSearchTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
-  server.tool(
+  const searchCodeTool = server.tool(
     SEARCH_TOOLS.search_code,
     "Search Azure DevOps Repositories for a given search text",
     {
@@ -78,8 +78,9 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
       return createExternalContentResponse(resultText + JSON.stringify(combinedResults), "code search results");
     }
   );
+  searchCodeTool.update({ title: "Search code" });
 
-  server.tool(
+  const searchWikiTool = server.tool(
     SEARCH_TOOLS.search_wiki,
     "Search Azure DevOps Wiki for a given search text. Results include the repository path and a wiki-relative pagePath that can be used with the wiki tool.",
     {
@@ -130,8 +131,9 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
       return createExternalContentResponse(JSON.stringify(enrichedResult), "wiki search results");
     }
   );
+  searchWikiTool.update({ title: "Search wiki pages" });
 
-  server.tool(
+  const searchWorkitemTool = server.tool(
     SEARCH_TOOLS.search_workitem,
     "Get Azure DevOps Work Item search results for a given search text",
     {
@@ -185,6 +187,7 @@ function configureSearchTools(server: McpServer, tokenProvider: () => Promise<st
       return createExternalContentResponse(result, "work item search results");
     }
   );
+  searchWorkitemTool.update({ title: "Search work items" });
 }
 
 interface SearchResult {

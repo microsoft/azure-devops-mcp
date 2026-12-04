@@ -134,7 +134,7 @@ async function prepareCommentText(
 
 function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
   // --- wit_work_item ----------------------------------------------------------
-  server.tool(
+  const witWorkItemTool = server.tool(
     WORKITEM_TOOLS.wit_work_item,
     "Retrieve work item data. Use the action parameter to specify the operation.",
     {
@@ -366,9 +366,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witWorkItemTool.update({ title: "Get work items" });
 
   // --- wit_query --------------------------------------------------------------
-  server.tool(
+  const witQueryTool = server.tool(
     WORKITEM_TOOLS.wit_query,
     "Retrieve work item query data for a project. Use the action parameter to specify the operation.",
     {
@@ -457,9 +458,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witQueryTool.update({ title: "Get and run work item queries" });
 
   // --- wit_backlog ------------------------------------------------------------
-  server.tool(
+  const witBacklogTool = server.tool(
     WORKITEM_TOOLS.wit_backlog,
     "Retrieve backlog data for a project and team. Use the action parameter to specify the operation.",
     {
@@ -538,9 +540,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witBacklogTool.update({ title: "Manage work item backlogs" });
 
   // --- wit_work_item_attachment -----------------------------------------------
-  server.tool(
+  const witWorkItemAttachmentTool = server.tool(
     WORKITEM_TOOLS.wit_work_item_attachment,
     "Download a work item attachment by its ID. By default returns the content as a base64-encoded resource. If savePath is provided, saves the file locally to that directory and returns the file path instead. Useful for viewing images (e.g. screenshots) or other files attached to work items such as bugs. If a project is not specified, you will be prompted to select one.",
     {
@@ -655,9 +658,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witWorkItemAttachmentTool.update({ title: "Download work item attachment" });
 
   // --- wit_work_item_attachment_upload ----------------------------------------
-  server.tool(
+  const witWorkItemAttachmentUploadTool = server.tool(
     WORKITEM_TOOLS.wit_work_item_attachment_upload,
     "Upload base64-encoded content as a new work item attachment. This tool only uploads the attachment; use wit_work_item_attachment_link separately to link the returned attachment URL to a work item.",
     {
@@ -692,9 +696,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witWorkItemAttachmentUploadTool.update({ title: "Upload work item attachment" });
 
   // --- wit_work_item_attachment_link ------------------------------------------
-  server.tool(
+  const witWorkItemAttachmentLinkTool = server.tool(
     WORKITEM_TOOLS.wit_work_item_attachment_link,
     "Link an uploaded attachment to a work item using the attachment URL returned by wit_work_item_attachment_upload.",
     {
@@ -738,9 +743,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witWorkItemAttachmentLinkTool.update({ title: "Link work item attachment" });
 
   // --- wit_work_item_write ----------------------------------------------------
-  server.tool(
+  const witWorkItemWriteTool = server.tool(
     WORKITEM_TOOLS.wit_work_item_write,
     "Write operations for work items. Use the action parameter to specify the operation.",
     {
@@ -1016,9 +1022,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witWorkItemWriteTool.update({ title: "Manage work items" });
 
   // --- wit_work_item_comment_write --------------------------------------------
-  server.tool(
+  const witWorkItemCommentWriteTool = server.tool(
     WORKITEM_TOOLS.wit_work_item_comment_write,
     "Write operations for work item comments. Use the action parameter to specify the operation.",
     {
@@ -1112,9 +1119,10 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witWorkItemCommentWriteTool.update({ title: "Manage work item comments" });
 
   // --- wit_work_item_link_write -----------------------------------------------
-  server.tool(
+  const witWorkItemLinkWriteTool = server.tool(
     WORKITEM_TOOLS.wit_work_item_link_write,
     "Write operations for work item links. Use the action parameter to specify the operation.",
     {
@@ -1485,6 +1493,7 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       }
     }
   );
+  witWorkItemLinkWriteTool.update({ title: "Manage work item links" });
 }
 
 function getMimeType(fileName: string | undefined): string {

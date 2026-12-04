@@ -25,7 +25,7 @@ describe("configureAdvSecTools", () => {
   let mockAlertApi: AlertApiMock;
 
   beforeEach(() => {
-    server = { tool: jest.fn() } as unknown as McpServer;
+    server = { tool: jest.fn().mockReturnValue({ update: jest.fn() }) } as unknown as McpServer;
     tokenProvider = jest.fn();
 
     mockAlertApi = {

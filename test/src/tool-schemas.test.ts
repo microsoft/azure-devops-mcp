@@ -86,11 +86,40 @@ describe("tool schemas over MCP", () => {
     }
   });
 
-  it("publishes every tool with its parameters and annotations without accessing Azure DevOps", async () => {
+  it("publishes every tool with a unique title, parameters, and annotations without accessing Azure DevOps", async () => {
     const { tools } = await client.listTools();
 
     expect(tools.map(({ name }) => name).sort()).toEqual(Object.keys(TOOL_ANNOTATIONS).sort());
+    expect(
+      tools
+        .filter(({ name }) => name.startsWith("core_"))
+        .map(({ name, title }) => [name, title])
+        .sort()
+    ).toEqual([
+      ["core_get_identity_ids", "Get identity IDs"],
+      ["core_list_project_teams", "List project teams"],
+      ["core_list_projects", "List projects"],
+    ]);
+    expect(Object.fromEntries(tools.map(({ name, title }) => [name, title]))).toEqual(
+      expect.objectContaining({
+        advsec_get_alert_details: "Get Advanced Security alert details",
+        pipelines_build: "Get builds",
+        pipelines_write: "Manage pipelines and builds",
+        repo_pull_request: "Get pull requests",
+        repo_pull_request_write: "Manage pull requests",
+        search_workitem: "Search work items",
+        testplan: "List test plans, suites, and cases",
+        testplan_test_case_write: "Manage test cases",
+        wiki: "Get wikis and pages",
+        wiki_upsert_page: "Create or update wiki page",
+        wit_work_item: "Get work items",
+        wit_work_item_write: "Manage work items",
+        work_capacity_write: "Update team capacity",
+      })
+    );
+    expect(new Set(tools.map(({ title }) => title)).size).toBe(tools.length);
     for (const tool of tools) {
+      expect(tool.title).toEqual(expect.stringMatching(/\S/));
       expect(tool.inputSchema).toMatchObject({ type: "object", properties: expect.any(Object) });
       expect(tool.annotations).toEqual(TOOL_ANNOTATIONS[tool.name]);
       expect(Object.keys(tool.inputSchema.properties ?? {})).not.toHaveLength(0);
