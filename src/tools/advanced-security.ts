@@ -13,7 +13,7 @@ const ADVSEC_TOOLS = {
 };
 
 function configureAdvSecTools(server: McpServer, _: () => Promise<string>, connectionProvider: () => Promise<WebApi>) {
-  server.tool(
+  const getAlertsTool = server.tool(
     ADVSEC_TOOLS.get_alerts,
     "Retrieve Advanced Security alerts for a repository. Results are scoped to the specified project and repository. Branch filters (onlyDefaultBranch, ref) apply only to code, dependency, and license alerts; they are not applicable to secret alerts and are ignored by the service, so they neither include nor exclude secrets. To narrow secret alerts by confidence, pass a single 'confidenceLevels' value ('High' or 'Other'); selecting every level is treated as no confidence filter.",
     {
@@ -126,8 +126,9 @@ function configureAdvSecTools(server: McpServer, _: () => Promise<string>, conne
       }
     }
   );
+  getAlertsTool.update({ title: "List Advanced Security alerts" });
 
-  server.tool(
+  const getAlertDetailsTool = server.tool(
     ADVSEC_TOOLS.get_alert_details,
     "Get detailed information about a specific Advanced Security alert.",
     {
@@ -167,6 +168,7 @@ function configureAdvSecTools(server: McpServer, _: () => Promise<string>, conne
       }
     }
   );
+  getAlertDetailsTool.update({ title: "Get Advanced Security alert details" });
 }
 
 export { ADVSEC_TOOLS, configureAdvSecTools };

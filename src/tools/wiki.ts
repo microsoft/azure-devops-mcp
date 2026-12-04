@@ -14,7 +14,7 @@ const WIKI_TOOLS = {
 };
 
 function configureWikiTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
-  server.tool(
+  const wikiTool = server.tool(
     WIKI_TOOLS.wiki,
     "Retrieve wiki data for an organization or project. Use the action parameter to specify the operation.",
     {
@@ -266,8 +266,9 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  wikiTool.update({ title: "Get wikis and pages" });
 
-  server.tool(
+  const wikiUpsertPageTool = server.tool(
     WIKI_TOOLS.wiki_upsert_page,
     "Create or update a wiki page with content.",
     {
@@ -383,6 +384,7 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  wikiUpsertPageTool.update({ title: "Create or update wiki page" });
 }
 
 function streamToString(stream: NodeJS.ReadableStream): Promise<string> {

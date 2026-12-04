@@ -181,7 +181,7 @@ function buildVersionDescriptor(version?: string, versionType?: string): GitVers
 
 function configureRepoTools(server: McpServer, tokenProvider: () => Promise<string>, connectionProvider: () => Promise<WebApi>, userAgentProvider: () => string) {
   // --- repo_repository -------------------------------------------------------
-  server.tool(
+  const repoRepositoryTool = server.tool(
     REPO_TOOLS.repo_repository,
     "Retrieve repository data for an organization or project. Use the action parameter to specify the operation.",
     {
@@ -237,9 +237,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoRepositoryTool.update({ title: "Get repositories" });
 
   // --- repo_pull_request -----------------------------------------------------
-  server.tool(
+  const repoPullRequestTool = server.tool(
     REPO_TOOLS.repo_pull_request,
     "Retrieve pull request data for a specific repository or project, or retrieve one pull request by ID. For the authenticated user's active pull requests across the entire organization, use repo_pull_request_org.",
     {
@@ -445,9 +446,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoPullRequestTool.update({ title: "Get pull requests" });
 
   // --- repo_pull_request_org -------------------------------------------------
-  server.tool(
+  const repoPullRequestOrgTool = server.tool(
     REPO_TOOLS.repo_pull_request_org,
     "List active pull requests across all projects and repositories in the organization for the authenticated user. Use this tool for organization-wide requests such as 'my pull requests' or 'pull requests awaiting my review'. For a specific project, repository, or pull request ID, use repo_pull_request.",
     {
@@ -489,9 +491,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoPullRequestOrgTool.update({ title: "List my pull requests across the organization" });
 
   // --- repo_pull_request_thread ----------------------------------------------
-  server.tool(
+  const repoPullRequestThreadTool = server.tool(
     REPO_TOOLS.repo_pull_request_thread,
     "Retrieve pull request thread and comment data. Use the action parameter to specify the operation.",
     {
@@ -570,9 +573,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoPullRequestThreadTool.update({ title: "Get pull request threads and comments" });
 
   // --- repo_branch -----------------------------------------------------------
-  server.tool(
+  const repoBranchTool = server.tool(
     REPO_TOOLS.repo_branch,
     "Retrieve branch data for a repository. Use the action parameter to specify the operation.",
     {
@@ -621,11 +625,12 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoBranchTool.update({ title: "Get repository branches" });
 
   // --- repo_file -------------------------------------------------------------
   const fileVersionTypeStrings = getEnumKeys(GitVersionType);
 
-  server.tool(
+  const repoFileTool = server.tool(
     REPO_TOOLS.repo_file,
     "Retrieve file data from a repository. Use the action parameter to specify the operation.",
     {
@@ -712,9 +717,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoFileTool.update({ title: "Get repository files and directories" });
 
   // --- repo_file_write -------------------------------------------------------
-  server.tool(
+  const repoFileWriteTool = server.tool(
     REPO_TOOLS.repo_file_write,
     "Create or update a text file in an existing repository branch and commit the change.",
     {
@@ -782,9 +788,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoFileWriteTool.update({ title: "Create or update repository file" });
 
   // --- repo_search_commits ---------------------------------------------------
-  server.tool(
+  const repoSearchCommitsTool = server.tool(
     REPO_TOOLS.repo_search_commits,
     "Search commits with filtering by text, author, date range, and more.",
     {
@@ -841,9 +848,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       return { content: [{ type: "text", text: result }] };
     }
   );
+  repoSearchCommitsTool.update({ title: "Search commits" });
 
   // --- repo_pull_request_write -----------------------------------------------
-  server.tool(
+  const repoPullRequestWriteTool = server.tool(
     REPO_TOOLS.repo_pull_request_write,
     "Write operations for pull requests. Use the action parameter to specify the operation.",
     {
@@ -1085,9 +1093,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoPullRequestWriteTool.update({ title: "Manage pull requests" });
 
   // --- repo_pull_request_thread_write ----------------------------------------
-  server.tool(
+  const repoPullRequestThreadWriteTool = server.tool(
     REPO_TOOLS.repo_pull_request_thread_write,
     "Write operations for pull request comment threads. Use the action parameter to specify the operation.",
     {
@@ -1314,9 +1323,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoPullRequestThreadWriteTool.update({ title: "Manage pull request threads and comments" });
 
   // --- repo_create_branch ----------------------------------------------------
-  server.tool(
+  const repoCreateBranchTool = server.tool(
     REPO_TOOLS.repo_create_branch,
     "Create a new branch in the repository.",
     {
@@ -1373,6 +1383,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       }
     }
   );
+  repoCreateBranchTool.update({ title: "Create repository branch" });
 }
 
 export { REPO_TOOLS, configureRepoTools };
