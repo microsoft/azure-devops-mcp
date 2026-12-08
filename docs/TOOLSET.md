@@ -82,7 +82,7 @@ Tools also advertise human-readable titles, such as "Get work items" and "Manage
 | [repo_file](#repo_file)                                           | `list_directory`   | List files and folders in a directory                                   |
 | [repo_file_write](#repo_file_write)                               | `create`           | Create a text file on an existing branch and commit the change          |
 | [repo_file_write](#repo_file_write)                               | `update`           | Update a text file on an existing branch and commit the change          |
-| [repo_search_commits](#repo_search_commits)                       |                    | Search commits with filtering by text, author, date range, and more     |
+| [repo_search_commits](#repo_search_commits)                       |                    | Search commit messages or list commits that changed a file or folder    |
 | [repo_pull_request_write](#repo_pull_request_write)               | `create`           | Create a pull request                                                   |
 | [repo_pull_request_write](#repo_pull_request_write)               | `update`           | Update a pull request, including setting autocomplete                   |
 | [repo_pull_request_write](#repo_pull_request_write)               | `update_reviewers` | Add or remove pull request reviewers                                    |
@@ -92,6 +92,8 @@ Tools also advertise human-readable titles, such as "Get work items" and "Manage
 | [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `update`           | Update an existing comment in a thread                                  |
 | [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `update_status`    | Update the status of a comment thread                                   |
 | [repo_create_branch](#repo_create_branch)                         |                    | Create a branch                                                         |
+
+For file or folder history, call `repo_search_commits` with `itemPath` (for example, `/src/app.ts`) and a single `repository` entry. Provide `project` if using a repository name. Omit `searchText`; use `includeWorkItems: true` to return linked work items and `historyMode` to control how Git history is walked. Use `top` and `skip` to paginate.
 
 ### Pipelines
 

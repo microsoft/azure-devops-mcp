@@ -153,6 +153,14 @@ describe("tool schemas over MCP", () => {
     expect(tools.find(({ name }) => name === "wit_work_item_write")?.inputSchema).toMatchObject({
       properties: { updates: { items: { properties: { op: { type: "string", default: "add" } } } } },
     });
+    expect(tools.find(({ name }) => name === "repo_search_commits")?.inputSchema).toMatchObject({
+      properties: {
+        searchText: { type: "string" },
+        itemPath: { type: "string" },
+        historyMode: { type: "string", enum: ["simplifiedHistory", "firstParent", "fullHistory", "fullHistorySimplifyMerges"] },
+        includeWorkItems: { type: "boolean" },
+      },
+    });
   });
 
   it.each([
