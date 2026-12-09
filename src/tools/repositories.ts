@@ -8,6 +8,7 @@ import {
   GitForkRef,
   PullRequestStatus,
   GitVersionType,
+  GitHistoryMode,
   GitVersionDescriptor,
   GitPullRequestQuery,
   GitPullRequestQueryInput,
@@ -791,16 +792,25 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
   repoFileWriteTool.update({ title: "Create or update repository file" });
 
   // --- repo_search_commits ---------------------------------------------------
+  const historyModes = {
+    simplifiedHistory: GitHistoryMode.SimplifiedHistory,
+    firstParent: GitHistoryMode.FirstParent,
+    fullHistory: GitHistoryMode.FullHistory,
+    fullHistorySimplifyMerges: GitHistoryMode.FullHistorySimplifyMerges,
+  };
   const repoSearchCommitsTool = server.tool(
     REPO_TOOLS.repo_search_commits,
-    "Search commits with filtering by text, author, date range, and more.",
+    "Search commit messages, or list commits that changed a file or folder by specifying itemPath.",
     {
-      searchText: z.string().describe("Keywords to search for in commit messages"),
+      searchText: z.string().optional().describe("Keywords to search for in commit messages. Required unless itemPath is provided."),
+      itemPath: z.string().min(1).optional().describe("Repository-relative file or folder path. Requires a single repository and cannot be combined with searchText, orderBy, or includeFacets."),
+      historyMode: z.enum(["simplifiedHistory", "firstParent", "fullHistory", "fullHistorySimplifyMerges"]).optional().describe("Git history mode for itemPath. Defaults to simplifiedHistory."),
+      includeWorkItems: z.boolean().optional().describe("Include work items linked to each commit. Used with itemPath."),
       project: z
         .union([z.string().transform(/* istanbul ignore next */ (value) => [value]), z.array(z.string())])
         .optional()
-        .describe("The names of the projects to search within. If omitted, searches across all projects in the organization."),
-      repository: z.array(z.string()).optional().describe("The names of the repositories to search within."),
+        .describe("The names of the projects to search within. For itemPath, specify one project when using a repository name."),
+      repository: z.array(z.string()).optional().describe("The names of the repositories to search within. For itemPath, provide one repository name or ID."),
       branch: z.array(z.string()).optional().describe("The names of the repository branches to search within."),
       author: z.array(z.string()).optional().describe("The names of the commit authors to search for. Only full display names are supported."),
       commitStartDate: z.string().optional().describe("Filter commits from this date (format: 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM:SS')"),
@@ -810,7 +820,39 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       skip: z.coerce.number().default(0).describe("Number of results to skip"),
       top: z.coerce.number().default(10).describe("Maximum number of results to return"),
     },
-    async ({ searchText, project, repository, branch, author, commitStartDate, commitEndDate, orderBy, includeFacets, skip, top }) => {
+    async ({ searchText, itemPath, historyMode, includeWorkItems, project, repository, branch, author, commitStartDate, commitEndDate, orderBy, includeFacets, skip, top }) => {
+      if (itemPath !== undefined) {
+        if (repository?.length !== 1 || !repository[0] || (project?.length ?? 0) > 1 || (branch?.length ?? 0) > 1 || (author?.length ?? 0) > 1) {
+          return { content: [{ type: "text", text: "itemPath requires one repository (name or ID) and accepts at most one project, branch, and author." }], isError: true };
+        }
+        if (searchText !== undefined || orderBy !== undefined || includeFacets) {
+          return { content: [{ type: "text", text: "itemPath cannot be combined with searchText, orderBy, or includeFacets: true." }], isError: true };
+        }
+
+        const connection = await connectionProvider();
+        const gitApi = await connection.getGitApi();
+        const results = await gitApi.getCommits(
+          repository[0],
+          {
+            itemPath,
+            historyMode: historyMode === undefined ? undefined : historyModes[historyMode],
+            includeWorkItems,
+            itemVersion: buildVersionDescriptor(branch?.[0]),
+            author: author?.[0],
+            fromDate: commitStartDate,
+            toDate: commitEndDate,
+          },
+          project?.[0],
+          skip,
+          top
+        );
+        return { content: [{ type: "text", text: JSON.stringify({ count: results.length, results }, null, 2) }] };
+      }
+
+      if (searchText === undefined || historyMode !== undefined || includeWorkItems !== undefined) {
+        return { content: [{ type: "text", text: "Provide searchText for commit message search. historyMode and includeWorkItems require itemPath." }], isError: true };
+      }
+
       const accessToken = await tokenProvider();
       const url = `https://almsearch.dev.azure.com/${orgName}/_apis/search/commitSearchResults?api-version=${apiVersion}`;
 

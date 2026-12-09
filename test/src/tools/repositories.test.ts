@@ -7,6 +7,7 @@ import { configureRepoTools, REPO_TOOLS } from "../../../src/tools/repositories"
 import {
   PullRequestStatus,
   GitVersionType,
+  GitHistoryMode,
   GitPullRequestQueryType,
   CommentThreadStatus,
   VersionControlRecursionType,
@@ -5637,6 +5638,75 @@ describe("repos tools", () => {
       expect(parsedResult.comments[1].id).toBe(3);
       expect(parsedResult.comments.find((c: any) => c.id === 2)).toBeUndefined();
     });
+  });
+
+  describe("repo_search_commits path history", () => {
+    it("gets commits for an item path with history options and pagination", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_search_commits);
+      if (!call) throw new Error("repo_search_commits tool not registered");
+      const [, , , handler] = call;
+      const commits = [{ commitId: "abc123", workItems: [{ id: 42 }] }];
+      mockGitApi.getCommits.mockResolvedValue(commits);
+
+      const result = await handler({
+        repository: ["repo-id"],
+        project: ["project"],
+        itemPath: "/src/app.ts",
+        branch: ["main"],
+        historyMode: "fullHistory",
+        includeWorkItems: true,
+        author: ["Test Author"],
+        commitStartDate: "2026-01-01",
+        commitEndDate: "2026-12-01",
+        skip: 10,
+        top: 5,
+      });
+
+      expect(mockGitApi.getCommits).toHaveBeenCalledWith(
+        "repo-id",
+        {
+          itemPath: "/src/app.ts",
+          itemVersion: { version: "main", versionType: GitVersionType.Branch },
+          historyMode: GitHistoryMode.FullHistory,
+          includeWorkItems: true,
+          author: "Test Author",
+          fromDate: "2026-01-01",
+          toDate: "2026-12-01",
+        },
+        "project",
+        10,
+        5
+      );
+      expect(JSON.parse(result.content[0].text)).toEqual({ count: 1, results: commits });
+    });
+
+    it("lets Azure DevOps use its default history mode when historyMode is omitted", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_search_commits);
+      if (!call) throw new Error("repo_search_commits tool not registered");
+      const [, , , handler] = call;
+      mockGitApi.getCommits.mockResolvedValue([]);
+
+      const result = await handler({ repository: ["repo-id"], itemPath: "/src", skip: 0, top: 10 });
+
+      expect(mockGitApi.getCommits).toHaveBeenCalledWith("repo-id", { itemPath: "/src" }, undefined, 0, 10);
+      expect(JSON.parse(result.content[0].text)).toEqual({ count: 0, results: [] });
+    });
+
+    it.each([{ itemPath: "/src", repository: ["a", "b"] }, { itemPath: "/src", repository: ["a"], searchText: "fix" }, { repository: ["a"] }])(
+      "rejects incompatible search arguments: %j",
+      async (args) => {
+        configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+        const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_search_commits);
+        if (!call) throw new Error("repo_search_commits tool not registered");
+        const [, , , handler] = call;
+
+        expect(await handler(args)).toMatchObject({ isError: true });
+        expect(connectionProvider).not.toHaveBeenCalled();
+        expect(tokenProvider).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe("repo_search_commits", () => {
