@@ -28,6 +28,7 @@ import { z } from "zod";
 import { getCurrentUserDetails, getUserIdFromEmail } from "./auth.js";
 import { GitRepository } from "azure-devops-node-api/interfaces/TfvcInterfaces.js";
 import { WebApiTagDefinition } from "azure-devops-node-api/interfaces/CoreInterfaces.js";
+import { PolicyEvaluationStatus } from "azure-devops-node-api/interfaces/PolicyInterfaces.js";
 import { extractAdoStreamError, getEnumKeys, streamToString, apiVersion } from "../utils.js";
 import { orgName } from "../index.js";
 import { createExternalContentResponse } from "../shared/content-safety.js";
@@ -246,12 +247,12 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     "Retrieve pull request data for a specific repository or project, or retrieve one pull request by ID. For the authenticated user's active pull requests across the entire organization, use repo_pull_request_org.",
     {
       action: z
-        .enum(["get", "list", "list_by_commits"])
+        .enum(["get", "list", "list_by_commits", "list_policy_evaluations"])
         .describe(
-          "The action to perform. Options: get (get a pull request by ID), list (list pull requests in a repository or project), list_by_commits (find pull requests that contain specific commit IDs)."
+          "The action to perform. Options: get (get a pull request by ID), list (list pull requests in a repository or project), list_by_commits (find pull requests that contain specific commit IDs), list_policy_evaluations (list branch policy evaluations for a pull request)."
         ),
       repositoryId: z.string().optional().describe("The ID or name of the repository. Required for get. Optional for list. When using a name instead of a GUID, project must also be provided."),
-      pullRequestId: z.coerce.number().min(1).optional().describe("The ID of the pull request. Required for get."),
+      pullRequestId: z.coerce.number().min(1).optional().describe("The ID of the pull request. Required for get and list_policy_evaluations."),
       project: z.string().optional().describe("Project ID or name. Required for list_by_commits and when repositoryId is a name. Optional when repositoryId is a GUID."),
       includeWorkItemRefs: z.boolean().optional().default(false).describe("Whether to include work item references. Used for get."),
       includeLabels: z.boolean().optional().default(false).describe("Whether to include labels. Used for get."),
@@ -281,6 +282,9 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
         .optional()
         .default(GitPullRequestQueryType[GitPullRequestQueryType.LastMergeCommit])
         .describe("Type of commit query. Used for list_by_commits."),
+      includeNotApplicable: z.boolean().optional().default(false).describe("Whether to include policy evaluations that do not apply. Used for list_policy_evaluations."),
+      policyTop: z.coerce.number().optional().describe("Maximum number of policy evaluations to return."),
+      policySkip: z.coerce.number().optional().describe("Number of policy evaluations to skip."),
     },
     async ({
       action,
@@ -302,8 +306,41 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       repository,
       commits,
       queryType,
+      includeNotApplicable,
+      policyTop,
+      policySkip,
     }) => {
       try {
+        if (action === "list_policy_evaluations") {
+          if (!project) return { content: [{ type: "text", text: "project is required for list_policy_evaluations" }], isError: true };
+          if (!pullRequestId) return { content: [{ type: "text", text: "pullRequestId is required for list_policy_evaluations" }], isError: true };
+
+          const connection = await connectionProvider();
+          const gitApi = await connection.getGitApi();
+          const pullRequest = await gitApi.getPullRequestById(pullRequestId, project);
+          const projectId = pullRequest.repository?.project?.id;
+          if (!projectId) return { content: [{ type: "text", text: `Could not determine project ID for pull request ${pullRequestId}.` }], isError: true };
+
+          const policyApi = await connection.getPolicyApi();
+          const evaluations = await policyApi.getPolicyEvaluations(project, `vstfs:///CodeReview/CodeReviewId/${projectId}/${pullRequestId}`, includeNotApplicable, policyTop, policySkip);
+
+          const result = evaluations.map((evaluation) => ({
+            evaluationId: evaluation.evaluationId,
+            status: typeof evaluation.status === "number" ? (PolicyEvaluationStatus[evaluation.status] ?? "Unknown") : "Unknown",
+            configuration: evaluation.configuration
+              ? {
+                  id: evaluation.configuration.id,
+                  isBlocking: evaluation.configuration.isBlocking,
+                  isEnabled: evaluation.configuration.isEnabled,
+                  type: evaluation.configuration.type?.displayName,
+                }
+              : undefined,
+            context: evaluation.context,
+          }));
+
+          return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+        }
+
         if (action === "get") {
           if (!repositoryId) return { content: [{ type: "text", text: "repositoryId is required for get" }], isError: true };
           if (!pullRequestId) return { content: [{ type: "text", text: "pullRequestId is required for get" }], isError: true };
@@ -898,12 +935,12 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
     "Write operations for pull requests. Use the action parameter to specify the operation.",
     {
       action: z
-        .enum(["create", "update", "update_reviewers", "vote"])
+        .enum(["create", "update", "update_reviewers", "vote", "complete"])
         .describe(
-          "The action to perform. Options: create (create a pull request), update (update a pull request, including setting autocomplete), update_reviewers (add or remove pull request reviewers), vote (cast a vote on a pull request)."
+          "The action to perform. Options: create (create a pull request), update (update a pull request, including setting autocomplete), update_reviewers (add or remove pull request reviewers), vote (cast a vote on a pull request), complete (complete a pull request only if the source commit matches lastMergeSourceCommit)."
         ),
       repositoryId: z.string().optional().describe("The ID or name of the repository. Required for all actions. When using a name instead of a GUID, project must also be provided."),
-      pullRequestId: z.coerce.number().min(1).optional().describe("The ID of the pull request. Required for update, update_reviewers, and vote."),
+      pullRequestId: z.coerce.number().min(1).optional().describe("The ID of the pull request. Required for update, update_reviewers, vote, and complete."),
       project: z.string().optional().describe("Project ID or project name. Required when repositoryId is a name instead of a GUID."),
       sourceRefName: z.string().optional().describe("The source branch name (e.g., 'refs/heads/feature-branch'). Required for create."),
       targetRefName: z.string().optional().describe("The target branch name (e.g., 'refs/heads/main'). Required for create. Optional for update."),
@@ -918,15 +955,16 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       mergeStrategy: z
         .enum(getEnumKeys(GitPullRequestMergeStrategy) as [string, ...string[]])
         .optional()
-        .describe("The merge strategy for autocomplete. Used for update."),
-      mergeCommitMessage: z.string().optional().describe("Commit message for autocomplete. Used for update."),
-      deleteSourceBranch: z.boolean().optional().default(false).describe("Delete source branch on autocomplete. Used for update."),
-      transitionWorkItems: z.boolean().optional().default(true).describe("Transition work items on autocomplete. Used for update."),
+        .describe("The merge strategy. Used for update (autocomplete) and complete."),
+      mergeCommitMessage: z.string().optional().describe("Commit message. Used for update (autocomplete) and complete."),
+      deleteSourceBranch: z.boolean().optional().default(false).describe("Delete source branch after merge. Used for update (autocomplete) and complete."),
+      transitionWorkItems: z.boolean().optional().default(true).describe("Transition work items after merge. Used for update (autocomplete) and complete."),
       bypassPolicy: z.boolean().optional().default(false).describe("Explicitly bypass branch policies on autocomplete. Used for update and requires bypassReason when true."),
       bypassReason: z.string().optional().describe("Reason for bypassing branch policies. Used for update only when bypassPolicy is true."),
       reviewerIds: z.array(z.string()).optional().describe("List of reviewer IDs. Required for update_reviewers."),
       reviewerAction: z.enum(["add", "remove"]).optional().describe("Whether to add or remove reviewers. Required for update_reviewers."),
       vote: z.enum(["Approved", "ApprovedWithSuggestions", "NoVote", "WaitingForAuthor", "Rejected"]).optional().describe("The vote to cast. Required for vote."),
+      lastMergeSourceCommit: z.string().min(1).optional().describe("Expected source branch commit ID. Required for complete."),
     },
     async ({
       action,
@@ -952,6 +990,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       reviewerIds,
       reviewerAction,
       vote,
+      lastMergeSourceCommit,
     }) => {
       try {
         const connection = await connectionProvider();
@@ -1060,6 +1099,36 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
           }
 
           return { content: [{ type: "text", text: JSON.stringify(trimmedUpdatedPullRequest, null, 2) }] };
+        }
+
+        if (action === "complete") {
+          if (!repositoryId) return { content: [{ type: "text", text: "repositoryId is required for complete" }], isError: true };
+          if (!pullRequestId) return { content: [{ type: "text", text: "pullRequestId is required for complete" }], isError: true };
+          if (!lastMergeSourceCommit) return { content: [{ type: "text", text: "lastMergeSourceCommit is required for complete" }], isError: true };
+
+          const completionOptions: GitPullRequestCompletionOptions = {
+            deleteSourceBranch: deleteSourceBranch === true,
+            transitionWorkItems: transitionWorkItems !== false,
+          };
+          if (mergeStrategy) completionOptions.mergeStrategy = GitPullRequestMergeStrategy[mergeStrategy as keyof typeof GitPullRequestMergeStrategy];
+          if (mergeCommitMessage) completionOptions.mergeCommitMessage = mergeCommitMessage;
+
+          const completedPullRequest = await gitApi.updatePullRequest(
+            {
+              status: PullRequestStatus.Completed.valueOf(),
+              lastMergeSourceCommit: { commitId: lastMergeSourceCommit },
+              completionOptions,
+            },
+            repositoryId,
+            pullRequestId,
+            project
+          );
+
+          const trimmedCompletedPullRequest = trimPullRequest(completedPullRequest, true);
+          if (!trimmedCompletedPullRequest) {
+            return { content: [{ type: "text", text: "Pull request completion returned no data." }] };
+          }
+          return { content: [{ type: "text", text: JSON.stringify(trimmedCompletedPullRequest, null, 2) }] };
         }
 
         if (action === "update_reviewers") {

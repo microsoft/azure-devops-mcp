@@ -67,6 +67,7 @@ describe("repos tools", () => {
     updateRefs: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getPullRequestIterationChanges: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getPullRequestIterations: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
+    getPullRequestById: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getItems: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     createPush: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
   };
@@ -104,6 +105,7 @@ describe("repos tools", () => {
       getPullRequestIterationChanges: jest.fn(),
       getPullRequestIterations: jest.fn(),
       getPullRequestIteration: jest.fn(),
+      getPullRequestById: jest.fn(),
       getFileDiffs: jest.fn(),
       getItemText: jest.fn(),
       getItems: jest.fn(),
@@ -115,6 +117,9 @@ describe("repos tools", () => {
       serverUrl: "https://dev.azure.com/test-org/",
       rest: { get: mockRestGet },
       getGitApi: jest.fn().mockResolvedValue(mockGitApi),
+      getPolicyApi: jest.fn().mockResolvedValue({
+        getPolicyEvaluations: jest.fn(),
+      }),
     });
 
     userAgentProvider = () => "Jest";
@@ -125,6 +130,86 @@ describe("repos tools", () => {
   });
 
   describe("repo_update_pull_request", () => {
+    it("should complete a pull request with an expected source commit", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      if (!call) throw new Error("repo_pull_request_write tool not registered");
+      const [, , , handler] = call;
+
+      mockGitApi.updatePullRequest.mockResolvedValue({
+        pullRequestId: 123,
+        status: 3,
+        title: "Completed PR",
+      });
+
+      const result = await handler({
+        action: "complete",
+        repositoryId: "repo123",
+        pullRequestId: 123,
+        project: "test-project",
+        lastMergeSourceCommit: "abc123",
+        mergeCommitMessage: "Merge feature",
+        deleteSourceBranch: true,
+        transitionWorkItems: true,
+      });
+
+      expect(mockGitApi.updatePullRequest).toHaveBeenCalledWith(
+        {
+          status: 3,
+          lastMergeSourceCommit: { commitId: "abc123" },
+          completionOptions: {
+            deleteSourceBranch: true,
+            transitionWorkItems: true,
+            mergeCommitMessage: "Merge feature",
+          },
+        },
+        "repo123",
+        123,
+        "test-project"
+      );
+      expect(result.isError).toBeFalsy();
+    });
+
+    it("should handle no data returned when completing a pull request", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      if (!call) throw new Error("repo_pull_request_write tool not registered");
+      const [, , , handler] = call;
+
+      mockGitApi.updatePullRequest.mockResolvedValue(null);
+
+      const result = await handler({
+        action: "complete",
+        repositoryId: "repo123",
+        pullRequestId: 123,
+        project: "test-project",
+        lastMergeSourceCommit: "abc123",
+      });
+
+      expect(result).toEqual({
+        content: [{ type: "text", text: "Pull request completion returned no data." }],
+      });
+    });
+
+    it("should require repository, pull request ID, and source commit for complete", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      if (!call) throw new Error("repo_pull_request_write tool not registered");
+      const [, , , handler] = call;
+
+      expect(await handler({ action: "complete", pullRequestId: 123, lastMergeSourceCommit: "abc123" })).toEqual(
+        expect.objectContaining({ isError: true, content: [{ type: "text", text: "repositoryId is required for complete" }] })
+      );
+      expect(await handler({ action: "complete", repositoryId: "repo123", lastMergeSourceCommit: "abc123" })).toEqual(
+        expect.objectContaining({ isError: true, content: [{ type: "text", text: "pullRequestId is required for complete" }] })
+      );
+      expect(await handler({ action: "complete", repositoryId: "repo123", pullRequestId: 123 })).toEqual(
+        expect.objectContaining({ isError: true, content: [{ type: "text", text: "lastMergeSourceCommit is required for complete" }] })
+      );
+    });
+
     it("should update pull request with all provided fields", async () => {
       configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
@@ -4084,6 +4169,96 @@ describe("repos tools", () => {
       expect(mockGitApi.getPullRequest).toHaveBeenCalledWith(repositoryId, 123, undefined, undefined, undefined, undefined, undefined, false);
       expect(parseSpotlightedPullRequest(result.content[0].text)).toEqual(mockPR);
       expect(result.isError).toBeUndefined();
+    });
+
+    it("should list pull request policy evaluations", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      if (!call) throw new Error("repo_pull_request tool not registered");
+      const [, , , handler] = call;
+
+      mockGitApi.getPullRequestById.mockResolvedValue({
+        pullRequestId: 123,
+        repository: { project: { id: "project-id" } },
+      });
+
+      const connection = await connectionProvider();
+      const policyApi = await connection.getPolicyApi();
+      const getPolicyEvaluations = jest.mocked(policyApi.getPolicyEvaluations);
+      getPolicyEvaluations.mockResolvedValue([
+        {
+          evaluationId: "evaluation-id",
+          status: 2,
+          configuration: {
+            id: 10,
+            isBlocking: true,
+            isEnabled: true,
+            type: { id: "policy-type-id", displayName: "Build" },
+            settings: {},
+          },
+          context: { buildId: 42, buildIsNotCurrent: false },
+        },
+      ]);
+
+      const result = await handler({
+        action: "list_policy_evaluations",
+        project: "test-project",
+        pullRequestId: 123,
+        includeNotApplicable: false,
+        policyTop: 10,
+        policySkip: 0,
+      });
+
+      expect(mockGitApi.getPullRequestById).toHaveBeenCalledWith(123, "test-project");
+      expect(getPolicyEvaluations).toHaveBeenCalledWith("test-project", "vstfs:///CodeReview/CodeReviewId/project-id/123", false, 10, 0);
+      expect(JSON.parse(result.content[0].text)).toEqual([
+        {
+          evaluationId: "evaluation-id",
+          status: "Approved",
+          configuration: {
+            id: 10,
+            isBlocking: true,
+            isEnabled: true,
+            type: "Build",
+          },
+          context: { buildId: 42, buildIsNotCurrent: false },
+        },
+      ]);
+    });
+
+    it("should require project and pull request ID for policy evaluations", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      if (!call) throw new Error("repo_pull_request tool not registered");
+      const [, , , handler] = call;
+
+      expect(await handler({ action: "list_policy_evaluations", pullRequestId: 123 })).toEqual(
+        expect.objectContaining({ isError: true, content: [{ type: "text", text: "project is required for list_policy_evaluations" }] })
+      );
+      expect(await handler({ action: "list_policy_evaluations", project: "test-project" })).toEqual(
+        expect.objectContaining({ isError: true, content: [{ type: "text", text: "pullRequestId is required for list_policy_evaluations" }] })
+      );
+    });
+
+    it("should handle a missing project ID for policy evaluations", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      if (!call) throw new Error("repo_pull_request tool not registered");
+      const [, , , handler] = call;
+
+      mockGitApi.getPullRequestById.mockResolvedValue({ pullRequestId: 123, repository: { project: {} } });
+
+      const result = await handler({
+        action: "list_policy_evaluations",
+        project: "test-project",
+        pullRequestId: 123,
+      });
+
+      expect(result).toEqual({
+        content: [{ type: "text", text: "Could not determine project ID for pull request 123." }],
+        isError: true,
+      });
     });
 
     it("should require project when repositoryId is a repository name", async () => {

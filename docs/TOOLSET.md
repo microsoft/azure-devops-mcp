@@ -65,35 +65,39 @@ Tools also advertise human-readable titles, such as "Get work items" and "Manage
 
 > **Note:** The repository tools are being aligned with the [Azure DevOps remote MCP server](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server?view=azure-devops#repos) tool structure.
 
-| Tool                                                              | Action             | Description                                                             |
-| ----------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------- |
-| [repo_repository](#repo_repository)                               | `get`              | Get a repository by name or ID                                          |
-| [repo_repository](#repo_repository)                               | `list`             | List repositories in a project                                          |
-| [repo_pull_request](#repo_pull_request)                           | `get`              | Get a pull request by ID                                                |
-| [repo_pull_request](#repo_pull_request)                           | `list`             | List pull requests in a repository or project                           |
-| [repo_pull_request](#repo_pull_request)                           | `list_by_commits`  | Find pull requests that contain specific commit IDs                     |
-| [repo_pull_request_org](#repo_pull_request_org)                   |                    | List the authenticated user's active pull requests organization-wide    |
-| [repo_pull_request_thread](#repo_pull_request_thread)             | `list`             | List comment threads on a pull request                                  |
-| [repo_pull_request_thread](#repo_pull_request_thread)             | `list_comments`    | List comments in a specific thread                                      |
-| [repo_branch](#repo_branch)                                       | `get`              | Get a branch by name                                                    |
-| [repo_branch](#repo_branch)                                       | `list`             | List branches in a repository                                           |
-| [repo_branch](#repo_branch)                                       | `list_mine`        | List branches the current user has pushed to                            |
-| [repo_file](#repo_file)                                           | `get_content`      | Get the text content of a file at a specific branch, tag, or commit     |
-| [repo_file](#repo_file)                                           | `list_directory`   | List files and folders in a directory                                   |
-| [repo_file_write](#repo_file_write)                               | `create`           | Create a text file on an existing branch and commit the change          |
-| [repo_file_write](#repo_file_write)                               | `update`           | Update a text file on an existing branch and commit the change          |
-| [repo_search_commits](#repo_search_commits)                       |                    | Search commit messages or list commits that changed a file or folder    |
-| [repo_pull_request_write](#repo_pull_request_write)               | `create`           | Create a pull request                                                   |
-| [repo_pull_request_write](#repo_pull_request_write)               | `update`           | Update a pull request, including setting autocomplete                   |
-| [repo_pull_request_write](#repo_pull_request_write)               | `update_reviewers` | Add or remove pull request reviewers                                    |
-| [repo_pull_request_write](#repo_pull_request_write)               | `vote`             | Cast a vote on a pull request                                           |
-| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `create`           | Create a new comment thread on a pull request                           |
-| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `reply`            | Reply to a thread, optionally update its status, and return the comment |
-| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `update`           | Update an existing comment in a thread                                  |
-| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `update_status`    | Update the status of a comment thread                                   |
-| [repo_create_branch](#repo_create_branch)                         |                    | Create a branch                                                         |
+| Tool                                                              | Action                    | Description                                                             |
+| ----------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------- |
+| [repo_repository](#repo_repository)                               | `get`                     | Get a repository by name or ID                                          |
+| [repo_repository](#repo_repository)                               | `list`                    | List repositories in a project                                          |
+| [repo_pull_request](#repo_pull_request)                           | `get`                     | Get a pull request by ID                                                |
+| [repo_pull_request](#repo_pull_request)                           | `list`                    | List pull requests in a repository or project                           |
+| [repo_pull_request](#repo_pull_request)                           | `list_by_commits`         | Find pull requests that contain specific commit IDs                     |
+| [repo_pull_request](#repo_pull_request)                           | `list_policy_evaluations` | List branch policy evaluations for a pull request                       |
+| [repo_pull_request_org](#repo_pull_request_org)                   |                           | List the authenticated user's active pull requests organization-wide    |
+| [repo_pull_request_thread](#repo_pull_request_thread)             | `list`                    | List comment threads on a pull request                                  |
+| [repo_pull_request_thread](#repo_pull_request_thread)             | `list_comments`           | List comments in a specific thread                                      |
+| [repo_branch](#repo_branch)                                       | `get`                     | Get a branch by name                                                    |
+| [repo_branch](#repo_branch)                                       | `list`                    | List branches in a repository                                           |
+| [repo_branch](#repo_branch)                                       | `list_mine`               | List branches the current user has pushed to                            |
+| [repo_file](#repo_file)                                           | `get_content`             | Get the text content of a file at a specific branch, tag, or commit     |
+| [repo_file](#repo_file)                                           | `list_directory`          | List files and folders in a directory                                   |
+| [repo_file_write](#repo_file_write)                               | `create`                  | Create a text file on an existing branch and commit the change          |
+| [repo_file_write](#repo_file_write)                               | `update`                  | Update a text file on an existing branch and commit the change          |
+| [repo_search_commits](#repo_search_commits)                       |                           | Search commit messages or list commits that changed a file or folder    |
+| [repo_pull_request_write](#repo_pull_request_write)               | `create`                  | Create a pull request                                                   |
+| [repo_pull_request_write](#repo_pull_request_write)               | `update`                  | Update a pull request, including setting autocomplete                   |
+| [repo_pull_request_write](#repo_pull_request_write)               | `update_reviewers`        | Add or remove pull request reviewers                                    |
+| [repo_pull_request_write](#repo_pull_request_write)               | `vote`                    | Cast a vote on a pull request                                           |
+| [repo_pull_request_write](#repo_pull_request_write)               | `complete`                | Complete a pull request if the source commit is unchanged               |
+| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `create`                  | Create a new comment thread on a pull request                           |
+| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `reply`                   | Reply to a thread, optionally update its status, and return the comment |
+| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `update`                  | Update an existing comment in a thread                                  |
+| [repo_pull_request_thread_write](#repo_pull_request_thread_write) | `update_status`           | Update the status of a comment thread                                   |
+| [repo_create_branch](#repo_create_branch)                         |                           | Create a branch                                                         |
 
 For file or folder history, call `repo_search_commits` with `itemPath` (for example, `/src/app.ts`) and a single `repository` entry. Provide `project` if using a repository name. Omit `searchText`; use `includeWorkItems: true` to return linked work items and `historyMode` to control how Git history is walked. Use `top` and `skip` to paginate.
+
+Use `repo_pull_request` with `list_policy_evaluations`, `project`, and `pullRequestId` to inspect branch-policy results. Use `repo_pull_request_write` with `complete` and `lastMergeSourceCommit` to complete a PR only when the source branch still matches the reviewed commit. The complete action does not support policy bypass.
 
 ### Pipelines
 
