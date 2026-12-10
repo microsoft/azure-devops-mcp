@@ -156,7 +156,18 @@ For file or folder history, call `repo_search_commits` with `itemPath` (for exam
 
 ### Advanced Security
 
-| Tool                                                  | Description                                              |
-| ----------------------------------------------------- | -------------------------------------------------------- |
-| [advsec_get_alerts](#advsec_get_alerts)               | Retrieve Advanced Security alerts for a repository       |
-| [advsec_get_alert_details](#advsec_get_alert_details) | Get detailed information about a specific security alert |
+| Tool                                                  | Description                                                                 |
+| ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| [advsec_get_alerts](#advsec_get_alerts)               | Retrieve Advanced Security alerts for a repository                          |
+| [advsec_get_alert_details](#advsec_get_alert_details) | Get detailed information about a specific security alert                    |
+| advsec_download_sarif                                 | Download an AI Code submission's original SARIF as decompressed JSON        |
+| advsec_list_draft_alerts                              | List one page of draft AI Code alerts, preserving its continuation token    |
+| advsec_submit_triage_signals                          | Submit provider triage assessments and return the durable admission receipt |
+
+The three triage tools call undocumented preview APIs using the existing authenticated Advanced Security connection; they do not require new SDK methods. Service availability, repository authorization, publisher restrictions, and feature flags still apply. An API may reject scoped tokens even when other Advanced Security tools work.
+
+`advsec_download_sarif` accepts a positive `submissionId` and returns JSON text, not a saved file. It rejects compressed or decompressed reports larger than 8 MiB.
+
+`advsec_list_draft_alerts` requires `project` and `repository`. Optional filters are `top` (1–5,000, default 100), `orderBy` (default `id`), `continuationToken`, `sarifSubmissionId`, `ref`, and up to 100 `alertIds` (which require `ref`). It returns `{ alerts, continuationToken }`; a null token means there is no next page.
+
+`advsec_submit_triage_signals` requires `project`, `repository`, and a `submission` containing a provider `module` and 1–100 `assessments`. The contract version defaults to `forge.triage.submission/v1`. Supply canonical branch refs, UTC evaluation timestamps, provider classification/severity/disposition/urgency, evidence arrays, and provider extensions. Duplicate alert/ref pairs and oversized assessments are rejected. The returned `{ submissionId, assessmentCount }` is an admission receipt, not proof of completed processing. Repeated calls are not idempotent; do not automatically retry an uncertain submission.

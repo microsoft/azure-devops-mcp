@@ -24,8 +24,11 @@ const ADDITIVE_ANNOTATIONS = {
 } as const satisfies ToolAnnotations;
 
 const TOOL_ANNOTATIONS: Readonly<Record<string, ToolAnnotations>> = {
+  advsec_download_sarif: READ_ONLY_ANNOTATIONS,
   advsec_get_alert_details: READ_ONLY_ANNOTATIONS,
   advsec_get_alerts: READ_ONLY_ANNOTATIONS,
+  advsec_list_draft_alerts: READ_ONLY_ANNOTATIONS,
+  advsec_submit_triage_signals: ADDITIVE_ANNOTATIONS,
   core_get_identity_ids: READ_ONLY_ANNOTATIONS,
   core_list_projects: READ_ONLY_ANNOTATIONS,
   core_list_project_teams: READ_ONLY_ANNOTATIONS,
