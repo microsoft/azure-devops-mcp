@@ -10,6 +10,7 @@ import { configureToolsWithAnnotations, TOOL_ANNOTATIONS } from "../../src/share
 import { extractToolNames } from "../../src/shared/tool-validation";
 
 const MUTATING_TOOL_NAMES = [
+  "advsec_submit_triage_signals",
   "pipelines_artifact",
   "pipelines_write",
   "repo_create_branch",
@@ -38,7 +39,7 @@ describe("tool annotations", () => {
       .flatMap((fileName) => extractToolNames(readFileSync(join(toolsDirectory, fileName), "utf8")))
       .sort();
 
-    expect(declaredNames).toHaveLength(44);
+    expect(declaredNames).toHaveLength(47);
     expect(declaredNames).toEqual(Object.keys(TOOL_ANNOTATIONS).sort());
   });
 
@@ -56,8 +57,8 @@ describe("tool annotations", () => {
     const registeredNames = registrations.map(([name]) => name).sort();
     const annotatedNames = Object.keys(TOOL_ANNOTATIONS).sort();
 
-    expect(registrations).toHaveLength(44);
-    expect(new Set(registeredNames).size).toBe(44);
+    expect(registrations).toHaveLength(47);
+    expect(new Set(registeredNames).size).toBe(47);
     expect(registeredNames).toEqual(annotatedNames);
 
     for (const [name, annotations] of registrations) {
@@ -68,6 +69,7 @@ describe("tool annotations", () => {
   });
 
   it("marks additive tools as non-destructive", () => {
+    expect(TOOL_ANNOTATIONS.advsec_submit_triage_signals.destructiveHint).toBe(false);
     expect(TOOL_ANNOTATIONS.repo_create_branch.destructiveHint).toBe(false);
     expect(TOOL_ANNOTATIONS.wit_work_item_attachment_link.destructiveHint).toBe(false);
     expect(TOOL_ANNOTATIONS.wit_work_item_attachment_upload.destructiveHint).toBe(false);
