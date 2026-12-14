@@ -212,6 +212,39 @@ describe("Advanced Security triage tools over MCP", () => {
   });
 
   it.each([
+    ["advsec_download_sarif", { submissionId: 123 }],
+    ["advsec_list_draft_alerts", target],
+    ["advsec_submit_triage_signals", { ...target, submission }],
+  ])("reports a missing %s request URL without calling the service", async (name, args) => {
+    jest.spyOn(alertApi.vsoClient, "getVersioningData").mockResolvedValue({ apiVersion: "7.2-preview.1" });
+    const result = await call(name, args);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("API location is unavailable");
+    expect(alertApi.http.get).not.toHaveBeenCalled();
+    expect(alertApi.rest.get).not.toHaveBeenCalled();
+    expect(alertApi.rest.create).not.toHaveBeenCalled();
+  });
+
+  it("reports an unknown HTTP status for a failed SARIF download", async () => {
+    const message = mockDownload(Buffer.from("error"));
+    message.statusCode = undefined;
+    const result = await call("advsec_download_sarif", { submissionId: 123 });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("HTTP unknown");
+  });
+
+  it("rejects triage submissions whose serialized body exceeds 8 MiB", async () => {
+    let nested: unknown = 0;
+    for (let depth = 0; depth < 1000; depth++) nested = [nested];
+    const assessments = Array.from({ length: 5 }, (_, index) => ({ ...assessment, alertId: index + 1, providerExtensions: { nested } }));
+    const result = await call("advsec_submit_triage_signals", { ...target, submission: { ...submission, assessments } });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Submission exceeds 8 MiB");
+    expect(connectionProvider).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["advsec_submit_triage_signals", { ...target, submission: { ...submission, assessments: [{ ...assessment, missingEvidence: [null] }] } }],
     ["advsec_download_sarif", { submissionId: 0 }],
     ["advsec_download_sarif", { submissionId: 1.5 }],
     ["advsec_list_draft_alerts", { ...target, top: 5001 }],
