@@ -54,6 +54,7 @@ const TOOL_ANNOTATIONS: Readonly<Record<string, ToolAnnotations>> = {
   search_workitem: READ_ONLY_ANNOTATIONS,
   testplan: READ_ONLY_ANNOTATIONS,
   testplan_show_test_results_from_build_id: READ_ONLY_ANNOTATIONS,
+  testplan_show_test_results_from_suite_id: READ_ONLY_ANNOTATIONS,
   testplan_test_case_write: MUTATING_ANNOTATIONS,
   testplan_test_plan_write: MUTATING_ANNOTATIONS,
   testplan_test_suite_write: MUTATING_ANNOTATIONS,

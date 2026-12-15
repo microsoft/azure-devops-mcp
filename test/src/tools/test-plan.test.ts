@@ -54,6 +54,7 @@ describe("configureTestPlanTools", () => {
     } as unknown as IWorkItemTrackingApi;
     mockTestApi = {
       addTestCasesToSuite: jest.fn(),
+      getPoints: jest.fn(),
     } as unknown as ITestApi;
     mockConnection = {
       getTestPlanApi: jest.fn().mockResolvedValue(mockTestPlanApi),
@@ -69,7 +70,14 @@ describe("configureTestPlanTools", () => {
     it("registers test plan tools on the server", () => {
       configureTestPlanTools(server, tokenProvider, connectionProvider, userAgentProvider);
       expect((server.tool as jest.Mock).mock.calls.map((call) => call[0])).toEqual(
-        expect.arrayContaining(["testplan", "testplan_show_test_results_from_build_id", "testplan_test_plan_write", "testplan_test_suite_write", "testplan_test_case_write"])
+        expect.arrayContaining([
+          "testplan",
+          "testplan_show_test_results_from_build_id",
+          "testplan_show_test_results_from_suite_id",
+          "testplan_test_plan_write",
+          "testplan_test_suite_write",
+          "testplan_test_case_write",
+        ])
       );
     });
   });
@@ -1159,6 +1167,74 @@ describe("configureTestPlanTools", () => {
       const result = await handler({ project: "proj1", buildid: 123 });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toBe("Error fetching test results: Unknown error occurred");
+    });
+  });
+
+  describe("test_results_from_suite_id tool", () => {
+    function getHandler() {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_suite_id");
+      if (!call) throw new Error("testplan_show_test_results_from_suite_id tool not registered");
+      return call[3];
+    }
+
+    it("returns results from the latest matching run by default", async () => {
+      const handler = getHandler();
+      (mockTestApi.getPoints as jest.Mock).mockResolvedValue([{ id: 1, testCase: { id: "101", name: "Case A" } }]);
+      (mockTestResultsApi.getTestRuns as jest.Mock).mockResolvedValue([
+        { id: 20, name: "Run 20", completedDate: new Date("2026-03-02T00:00:00Z") },
+        { id: 10, name: "Run 10", completedDate: new Date("2026-03-01T00:00:00Z") },
+      ]);
+      (mockTestResultsApi.getTestResults as jest.Mock).mockResolvedValue([{ id: 7, testPoint: { id: "1" }, testCaseTitle: "Case A", outcome: "Passed" }]);
+
+      const result = await handler({ project: "proj1", planId: 5, suiteId: 7 });
+      const parsed = JSON.parse(result.content[0].text);
+
+      expect(mockTestResultsApi.getTestRuns).toHaveBeenCalledWith("proj1", undefined, undefined, undefined, 5, true, undefined, 0, 1000);
+      expect(parsed.testCases).toEqual([{ id: "101", name: "Case A", testPointId: 1 }]);
+      expect(parsed.runs).toHaveLength(1);
+      expect(parsed.runs[0]).toMatchObject({ id: 20, name: "Run 20" });
+      expect(parsed.runs[0].results).toEqual([{ id: 7, testPointId: "1", testCaseTitle: "Case A", outcome: "Passed" }]);
+      expect(mockTestResultsApi.getTestResults).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns the requested number of newest runs containing suite results", async () => {
+      const handler = getHandler();
+      (mockTestApi.getPoints as jest.Mock).mockResolvedValue([
+        { id: 1, testCase: { id: "101", name: "Case A" } },
+        { id: 2, testCase: { id: "102", name: "Case B" } },
+      ]);
+      (mockTestResultsApi.getTestRuns as jest.Mock).mockResolvedValue([
+        { id: 30, completedDate: new Date("2026-03-03T00:00:00Z") },
+        { id: 20, name: "Run 20", completedDate: new Date("2026-03-02T00:00:00Z") },
+        { id: 10, name: "Run 10", completedDate: new Date("2026-03-01T00:00:00Z") },
+      ]);
+      (mockTestResultsApi.getTestResults as jest.Mock).mockImplementation(async (_project, runId) => {
+        if (runId === 30) return [{ id: 3, testPoint: { id: "99" }, outcome: "Passed" }];
+        if (runId === 20) return [{ id: 2, testPoint: { id: "2" }, testCaseTitle: "Case B", outcome: "Passed" }];
+        return [
+          { id: 1, testPoint: { id: "1" }, testCaseTitle: "Case A", outcome: "Failed" },
+          { id: 2, testPoint: { id: "2" }, testCaseTitle: "Case B", outcome: "Passed" },
+        ];
+      });
+
+      const result = await handler({ project: "proj1", planId: 5, suiteId: 7, lastRuns: 2 });
+      const parsed = JSON.parse(result.content[0].text);
+
+      expect(parsed.runs.map((run: { id: number }) => run.id)).toEqual([20, 10]);
+      expect(parsed.runs[0].results).toEqual([{ id: 2, testPointId: "2", testCaseTitle: "Case B", outcome: "Passed" }]);
+      expect(parsed.runs[1].results).toHaveLength(2);
+      expect(mockTestResultsApi.getTestResults).toHaveBeenCalledTimes(3);
+    });
+
+    it("validates the requested number of recent runs", () => {
+      configureTestPlanTools(server, tokenProvider, connectionProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "testplan_show_test_results_from_suite_id");
+      if (!call) throw new Error("testplan_show_test_results_from_suite_id tool not registered");
+
+      expect(call[2].lastRuns.safeParse(5).success).toBe(true);
+      expect(call[2].lastRuns.safeParse(0).success).toBe(false);
+      expect(call[2].lastRuns.safeParse(11).success).toBe(false);
     });
   });
 

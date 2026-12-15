@@ -131,6 +131,7 @@ Use `repo_pull_request` with `list_policy_evaluations`, `project`, and `pullRequ
 | [testplan](#testplan)                                                                 | `list_suites`    | List test suites under a test plan     |
 | [testplan](#testplan)                                                                 | `list_cases`     | List test cases under a test suite     |
 | [testplan_show_test_results_from_build_id](#testplan_show_test_results_from_build_id) |                  | Get test results for a specific build  |
+| [testplan_show_test_results_from_suite_id](#testplan_show_test_results_from_suite_id) |                  | Get suite results from recent runs     |
 | [testplan_test_plan_write](#testplan_test_plan_write)                                 | `create`         | Create a new test plan                 |
 | [testplan_test_suite_write](#testplan_test_suite_write)                               | `create`         | Create a test suite within a test plan |
 | [testplan_test_suite_write](#testplan_test_suite_write)                               | `add_test_cases` | Add test cases to a test suite         |
