@@ -125,18 +125,20 @@ Use `repo_pull_request` with `list_policy_evaluations`, `project`, and `pullRequ
 
 > **Note:** The test plan tools are being aligned with the [Azure DevOps remote MCP server](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server?view=azure-devops#test-plans) tool structure.
 
-| Tool                                                                                  | Action           | Description                            |
-| ------------------------------------------------------------------------------------- | ---------------- | -------------------------------------- |
-| [testplan](#testplan)                                                                 | `list_plans`     | List test plans in a project           |
-| [testplan](#testplan)                                                                 | `list_suites`    | List test suites under a test plan     |
-| [testplan](#testplan)                                                                 | `list_cases`     | List test cases under a test suite     |
-| [testplan_show_test_results_from_build_id](#testplan_show_test_results_from_build_id) |                  | Get test results for a specific build  |
-| [testplan_show_test_results_from_suite_id](#testplan_show_test_results_from_suite_id) |                  | Get suite results from recent runs     |
-| [testplan_test_plan_write](#testplan_test_plan_write)                                 | `create`         | Create a new test plan                 |
-| [testplan_test_suite_write](#testplan_test_suite_write)                               | `create`         | Create a test suite within a test plan |
-| [testplan_test_suite_write](#testplan_test_suite_write)                               | `add_test_cases` | Add test cases to a test suite         |
-| [testplan_test_case_write](#testplan_test_case_write)                                 | `create`         | Create a new test case work item       |
-| [testplan_test_case_write](#testplan_test_case_write)                                 | `update_steps`   | Update steps of an existing test case  |
+| Tool                                                    | Action              | Description                            |
+| ------------------------------------------------------- | ------------------- | -------------------------------------- |
+| [testplan](#testplan)                                   | `list_plans`        | List test plans in a project           |
+| [testplan](#testplan)                                   | `list_suites`       | List test suites under a test plan     |
+| [testplan](#testplan)                                   | `list_cases`        | List test cases under a test suite     |
+| `test_results`                                          | `get_from_build_id` | Get test results for a specific build  |
+| `test_results`                                          | `get_from_suite_id` | Get suite results from recent runs     |
+| [testplan_test_plan_write](#testplan_test_plan_write)   | `create`            | Create a new test plan                 |
+| [testplan_test_suite_write](#testplan_test_suite_write) | `create`            | Create a test suite within a test plan |
+| [testplan_test_suite_write](#testplan_test_suite_write) | `add_test_cases`    | Add test cases to a test suite         |
+| [testplan_test_case_write](#testplan_test_case_write)   | `create`            | Create a new test case work item       |
+| [testplan_test_case_write](#testplan_test_case_write)   | `update_steps`      | Update steps of an existing test case  |
+
+To migrate from the standalone test result tools, call `test_results` with `action: "get_from_build_id"` and `buildid`, or with `action: "get_from_suite_id"` and both `planId` and `suiteId`. Both actions still require `project` and return the same response shape as their standalone tools.
 
 ### Wiki
 

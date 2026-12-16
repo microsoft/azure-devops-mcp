@@ -30,8 +30,7 @@ const TEST_OUTCOMES = [
 
 const TEST_PLAN_TOOLS = {
   testplan: "testplan",
-  test_results_from_build_id: "testplan_show_test_results_from_build_id",
-  test_results_from_suite_id: "testplan_show_test_results_from_suite_id",
+  test_results: "test_results",
   testplan_test_plan_write: "testplan_test_plan_write",
   testplan_test_suite_write: "testplan_test_suite_write",
   testplan_test_case_write: "testplan_test_case_write",
@@ -177,175 +176,170 @@ function configureTestPlanTools(server: McpServer, tokenProvider: () => Promise<
   );
   testplanTool.update({ title: "List test plans, suites, and cases" });
 
-  // ─── testplan_show_test_results_from_build_id ──────────────────────────────────────
-  const testResultsFromBuildIdTool = server.tool(
-    TEST_PLAN_TOOLS.test_results_from_build_id,
-    "Gets a list of test results for a given project and build ID. Can filter by test outcome (e.g. Failed, Passed, Aborted). Returns test case titles, error messages, stack traces, and outcomes. Efficiently handles builds with large numbers of test runs.",
+  // ─── test_results ────────────────────────────────────────────────────────────────
+  const testResultsTool = server.tool(
+    TEST_PLAN_TOOLS.test_results,
+    "Retrieve test results for a build or suite in a project. Use the action parameter to specify the operation. Results include test case titles, outcomes, error messages, and stack traces.",
     {
+      action: z
+        .enum(["get_from_build_id", "get_from_suite_id"])
+        .describe("The action to perform. Options: get_from_build_id (get results for a build), get_from_suite_id (get suite results from recent runs)."),
       project: z.string().describe("The unique identifier (ID or name) of the Azure DevOps project."),
-      buildid: z.coerce.number().min(1).describe("The ID of the build."),
-      outcomes: z.array(z.enum(TEST_OUTCOMES)).optional().describe("Filter results by test outcome, e.g. ['Failed', 'Passed', 'Aborted']."),
+      buildid: z.coerce.number().min(1).optional().describe("The ID of the build. Required for: get_from_build_id."),
+      outcomes: z.array(z.enum(TEST_OUTCOMES)).optional().describe("Filter results by test outcome, e.g. ['Failed', 'Passed', 'Aborted']. Used for: get_from_build_id."),
+      planId: z.coerce.number().int().min(1).optional().describe("The ID of the test plan. Required for: get_from_suite_id."),
+      suiteId: z.coerce.number().int().min(1).optional().describe("The ID of the test suite. Required for: get_from_suite_id."),
+      lastRuns: z.coerce.number().int().min(1).max(10).default(1).describe("Number of recent runs to include. Used for: get_from_suite_id. Defaults to 1; maximum 10."),
     },
-    async ({ project, buildid, outcomes }) => {
+    async ({ action, project, buildid, outcomes, planId, suiteId, lastRuns = 1 }) => {
       try {
-        const connection = await connectionProvider();
-        const testResultsApi = await connection.getTestResultsApi();
-        const buildUri = `vstfs:///Build/Build/${buildid}`;
-        const testRuns: TestRun[] = [];
+        if (action === "get_from_build_id") {
+          if (buildid === undefined) return { content: [{ type: "text", text: "buildid is required for get_from_build_id" }], isError: true };
+          const connection = await connectionProvider();
+          const testResultsApi = await connection.getTestResultsApi();
+          const buildUri = `vstfs:///Build/Build/${buildid}`;
+          const testRuns: TestRun[] = [];
 
-        for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
-          const page = await testResultsApi.getTestRuns(project, buildUri, undefined, undefined, undefined, undefined, undefined, skip, TEST_RESULT_PAGE_SIZE);
-          testRuns.push(...page);
-          if (page.length < TEST_RESULT_PAGE_SIZE) {
-            break;
-          }
-        }
-
-        const outcomeFilter = outcomes?.map((outcome) => TestOutcome[outcome]);
-        const runsWithIds = testRuns.filter((run): run is TestRun & { id: number } => run.id !== undefined);
-        const allResults: { result: TestCaseResult; runId: number }[] = [];
-
-        for (let index = 0; index < runsWithIds.length; index += TEST_RESULT_CONCURRENCY) {
-          const batch = runsWithIds.slice(index, index + TEST_RESULT_CONCURRENCY);
-          const batchResults = await Promise.all(
-            batch.map(async (run) => {
-              const results: { result: TestCaseResult; runId: number }[] = [];
-              for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
-                const page = await testResultsApi.getTestResults(project, run.id, undefined, skip, TEST_RESULT_PAGE_SIZE, outcomeFilter);
-                results.push(...page.map((result) => ({ result, runId: run.id })));
-                if (page.length < TEST_RESULT_PAGE_SIZE) {
-                  break;
-                }
-              }
-              return results;
-            })
-          );
-          for (const results of batchResults) {
-            allResults.push(...results);
-          }
-        }
-
-        const formattedResults = allResults.map(({ result, runId }) => ({
-          id: result.id,
-          testCaseTitle: result.testCaseTitle,
-          outcome: result.outcome,
-          errorMessage: result.errorMessage,
-          stackTrace: result.stackTrace,
-          automatedTestName: result.automatedTestName,
-          automatedTestStorage: result.automatedTestStorage,
-          durationInMs: result.durationInMs,
-          runId,
-        }));
-
-        return {
-          content: [{ type: "text", text: JSON.stringify(formattedResults, null, 2) }],
-        };
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
-        return {
-          content: [{ type: "text", text: `Error fetching test results: ${errorMessage}` }],
-          isError: true,
-        };
-      }
-    }
-  );
-  testResultsFromBuildIdTool.update({ title: "Get test results for a build" });
-
-  const testResultsFromSuiteIdTool = server.tool(
-    TEST_PLAN_TOOLS.test_results_from_suite_id,
-    "Gets test cases in a suite and their results from the most recent test runs in the plan.",
-    {
-      project: z.string().describe("The unique identifier (ID or name) of the Azure DevOps project."),
-      planId: z.coerce.number().int().min(1).describe("The ID of the test plan."),
-      suiteId: z.coerce.number().int().min(1).describe("The ID of the test suite."),
-      lastRuns: z.coerce.number().int().min(1).max(10).default(1).describe("Number of recent runs to include. Defaults to 1; maximum 10."),
-    },
-    async ({ project, planId, suiteId, lastRuns = 1 }) => {
-      try {
-        const connection = await connectionProvider();
-        const testApi = await connection.getTestApi();
-        const testResultsApi = await connection.getTestResultsApi();
-        const suitePoints = [];
-
-        for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
-          const page = await testApi.getPoints(project, planId, suiteId, undefined, undefined, undefined, undefined, true, skip, TEST_RESULT_PAGE_SIZE);
-          suitePoints.push(...page);
-          if (page.length < TEST_RESULT_PAGE_SIZE) break;
-        }
-
-        const pointIds = new Set(suitePoints.map((point) => point.id));
-        const testRuns: TestRun[] = [];
-        for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
-          const page = await testResultsApi.getTestRuns(project, undefined, undefined, undefined, planId, true, undefined, skip, TEST_RESULT_PAGE_SIZE);
-          testRuns.push(...page);
-          if (page.length < TEST_RESULT_PAGE_SIZE) break;
-        }
-        testRuns.sort((left, right) => {
-          const leftDate = (left.completedDate ?? left.createdDate)?.getTime() ?? 0;
-          const rightDate = (right.completedDate ?? right.createdDate)?.getTime() ?? 0;
-          return rightDate - leftDate;
-        });
-
-        const runs = [];
-        for (const run of testRuns) {
-          const matchingResults: TestCaseResult[] = [];
           for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
-            const page = await testResultsApi.getTestResults(project, run.id, undefined, skip, TEST_RESULT_PAGE_SIZE);
-            matchingResults.push(
-              ...page.filter((result) => {
-                const pointId = Number(result.testPoint?.id);
-                return Number.isFinite(pointId) && pointIds.has(pointId);
+            const page = await testResultsApi.getTestRuns(project, buildUri, undefined, undefined, undefined, undefined, undefined, skip, TEST_RESULT_PAGE_SIZE);
+            testRuns.push(...page);
+            if (page.length < TEST_RESULT_PAGE_SIZE) {
+              break;
+            }
+          }
+
+          const outcomeFilter = outcomes?.map((outcome) => TestOutcome[outcome]);
+          const runsWithIds = testRuns.filter((run): run is TestRun & { id: number } => run.id !== undefined);
+          const allResults: { result: TestCaseResult; runId: number }[] = [];
+
+          for (let index = 0; index < runsWithIds.length; index += TEST_RESULT_CONCURRENCY) {
+            const batch = runsWithIds.slice(index, index + TEST_RESULT_CONCURRENCY);
+            const batchResults = await Promise.all(
+              batch.map(async (run) => {
+                const results: { result: TestCaseResult; runId: number }[] = [];
+                for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
+                  const page = await testResultsApi.getTestResults(project, run.id, undefined, skip, TEST_RESULT_PAGE_SIZE, outcomeFilter);
+                  results.push(...page.map((result) => ({ result, runId: run.id })));
+                  if (page.length < TEST_RESULT_PAGE_SIZE) {
+                    break;
+                  }
+                }
+                return results;
               })
             );
+            for (const results of batchResults) {
+              allResults.push(...results);
+            }
+          }
+
+          const formattedResults = allResults.map(({ result, runId }) => ({
+            id: result.id,
+            testCaseTitle: result.testCaseTitle,
+            outcome: result.outcome,
+            errorMessage: result.errorMessage,
+            stackTrace: result.stackTrace,
+            automatedTestName: result.automatedTestName,
+            automatedTestStorage: result.automatedTestStorage,
+            durationInMs: result.durationInMs,
+            runId,
+          }));
+
+          return {
+            content: [{ type: "text", text: JSON.stringify(formattedResults, null, 2) }],
+          };
+        }
+
+        if (action === "get_from_suite_id") {
+          if (planId === undefined) return { content: [{ type: "text", text: "planId is required for get_from_suite_id" }], isError: true };
+          if (suiteId === undefined) return { content: [{ type: "text", text: "suiteId is required for get_from_suite_id" }], isError: true };
+          const connection = await connectionProvider();
+          const testApi = await connection.getTestApi();
+          const testResultsApi = await connection.getTestResultsApi();
+          const suitePoints = [];
+
+          for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
+            const page = await testApi.getPoints(project, planId, suiteId, undefined, undefined, undefined, undefined, true, skip, TEST_RESULT_PAGE_SIZE);
+            suitePoints.push(...page);
             if (page.length < TEST_RESULT_PAGE_SIZE) break;
           }
 
-          if (matchingResults.length > 0) {
-            runs.push({
-              id: run.id,
-              name: run.name,
-              state: run.state,
-              completedDate: run.completedDate,
-              results: matchingResults.map((result) => ({
-                id: result.id,
-                testPointId: result.testPoint?.id,
-                testCaseTitle: result.testCaseTitle,
-                outcome: result.outcome,
-                errorMessage: result.errorMessage,
-                stackTrace: result.stackTrace,
-                durationInMs: result.durationInMs,
-              })),
-            });
+          const pointIds = new Set(suitePoints.map((point) => point.id));
+          const testRuns: TestRun[] = [];
+          for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
+            const page = await testResultsApi.getTestRuns(project, undefined, undefined, undefined, planId, true, undefined, skip, TEST_RESULT_PAGE_SIZE);
+            testRuns.push(...page);
+            if (page.length < TEST_RESULT_PAGE_SIZE) break;
+          }
+          testRuns.sort((left, right) => {
+            const leftDate = (left.completedDate ?? left.createdDate)?.getTime() ?? 0;
+            const rightDate = (right.completedDate ?? right.createdDate)?.getTime() ?? 0;
+            return rightDate - leftDate;
+          });
+
+          const runs = [];
+          for (const run of testRuns) {
+            const matchingResults: TestCaseResult[] = [];
+            for (let skip = 0; ; skip += TEST_RESULT_PAGE_SIZE) {
+              const page = await testResultsApi.getTestResults(project, run.id, undefined, skip, TEST_RESULT_PAGE_SIZE);
+              matchingResults.push(
+                ...page.filter((result) => {
+                  const pointId = Number(result.testPoint?.id);
+                  return Number.isFinite(pointId) && pointIds.has(pointId);
+                })
+              );
+              if (page.length < TEST_RESULT_PAGE_SIZE) break;
+            }
+
+            if (matchingResults.length > 0) {
+              runs.push({
+                id: run.id,
+                name: run.name,
+                state: run.state,
+                completedDate: run.completedDate,
+                results: matchingResults.map((result) => ({
+                  id: result.id,
+                  testPointId: result.testPoint?.id,
+                  testCaseTitle: result.testCaseTitle,
+                  outcome: result.outcome,
+                  errorMessage: result.errorMessage,
+                  stackTrace: result.stackTrace,
+                  durationInMs: result.durationInMs,
+                })),
+              });
+            }
+
+            if (runs.length >= lastRuns) break;
           }
 
-          if (runs.length >= lastRuns) break;
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    testCases: suitePoints.map((point) => ({ id: point.testCase.id, name: point.testCase.name, testPointId: point.id })),
+                    runs,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
         }
 
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
-                {
-                  testCases: suitePoints.map((point) => ({ id: point.testCase.id, name: point.testCase.name, testPointId: point.id })),
-                  runs,
-                },
-                null,
-                2
-              ),
-            },
-          ],
-        };
+        return { content: [{ type: "text", text: `Unknown action: ${action}` }], isError: true };
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+        const prefix = action === "get_from_suite_id" ? "Error fetching test results for suite" : "Error fetching test results";
         return {
-          content: [{ type: "text", text: `Error fetching test results for suite: ${errorMessage}` }],
+          content: [{ type: "text", text: `${prefix}: ${errorMessage}` }],
           isError: true,
         };
       }
     }
   );
-  testResultsFromSuiteIdTool.update({ title: "Get test results for a suite" });
+  testResultsTool.update({ title: "Get test results for a build or suite" });
 
   // ─── testplan_test_plan_write ─────────────────────────────────────────────────────
   const testplanTestPlanWriteTool = server.tool(
