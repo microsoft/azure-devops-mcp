@@ -128,6 +128,15 @@ describe("tool schemas over MCP", () => {
     expect(tokenProvider).not.toHaveBeenCalled();
   });
 
+  it("publishes both test result actions without requiring IDs for the other action", async () => {
+    const { tools } = await client.listTools();
+
+    expect(tools.find(({ name }) => name === "test_results")?.inputSchema).toMatchObject({
+      properties: { action: { enum: ["get_from_build_id", "get_from_suite_id"] } },
+      required: ["action", "project"],
+    });
+  });
+
   it("preserves date descriptions, enum values, optionality, and patch defaults in the catalog", async () => {
     const { tools } = await client.listTools();
     expect(tools.find(({ name }) => name === "pipelines_build")?.inputSchema).toMatchObject({
@@ -138,6 +147,7 @@ describe("tool schemas over MCP", () => {
       },
       required: ["action", "project"],
     });
+
     expect(tools.find(({ name }) => name === "pipelines_definition")?.inputSchema).toMatchObject({
       properties: {
         minMetricsTime: { type: "string", format: "date-time", description: expect.any(String) },
