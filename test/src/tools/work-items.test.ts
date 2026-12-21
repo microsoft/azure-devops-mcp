@@ -2284,6 +2284,91 @@ describe("configureWorkItemTools", () => {
       expect(mockWorkItemTrackingApi.getWorkItemType).toHaveBeenCalledWith("Contoso", "Bug");
       expect(JSON.parse(result.content[0].text)).toEqual(_mockWorkItemType);
     });
+
+    it("should default field expansion to None", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences as jest.Mock).mockResolvedValue([]);
+
+      await handler({ action: "list_fields", project: "Contoso", workItemType: "Bug" });
+
+      expect(mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences).toHaveBeenCalledWith("Contoso", "Bug", undefined);
+    });
+
+    it.each([
+      ["None", WorkItemTypeFieldsExpandLevel.None],
+      ["DependentFields", WorkItemTypeFieldsExpandLevel.DependentFields],
+    ])("should pass %s expansion for a field lookup", async (expand, expected) => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences as jest.Mock).mockResolvedValue({});
+
+      await handler({ action: "get_field", project: "Contoso", workItemType: "Bug", field: "Custom.Priority", expand });
+
+      expect(mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences).toHaveBeenCalledWith("Contoso", "Bug", "Custom.Priority", expected);
+    });
+
+    it("should report list fields API errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences as jest.Mock).mockRejectedValue(new Error("API Error"));
+
+      const result = await handler({ action: "list_fields", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error listing work item type fields: API Error");
+    });
+
+    it("should report get field API errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences as jest.Mock).mockRejectedValue(new Error("API Error"));
+
+      const result = await handler({
+        action: "get_field",
+        project: "Contoso",
+        workItemType: "Bug",
+        field: "Custom.Priority",
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error retrieving work item type field: API Error");
+    });
+
+    it("should report get type unknown errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemType as jest.Mock).mockRejectedValue("string error");
+
+      const result = await handler({ action: "get", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error retrieving work item type: Unknown error occurred");
+    });
+
+    it("should report unknown list fields errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences as jest.Mock).mockRejectedValue("string error");
+
+      const result = await handler({ action: "list_fields", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error listing work item type fields: Unknown error occurred");
+    });
+
+    it("should return unknown action for defensive handler calls", async () => {
+      const handler = getTypeHandler();
+
+      const result = await handler({ action: "unsupported", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Unknown action: unsupported");
+    });
+
+    it("should use the generic error fallback for unknown actions that throw", async () => {
+      const handler = getTypeHandler();
+      (connectionProvider as jest.Mock).mockRejectedValue("string error");
+
+      const result = await handler({ action: "unsupported", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error: Unknown error occurred");
+    });
   });
 
   describe("create_work_item tool", () => {
