@@ -14,7 +14,7 @@ describe("stdio shutdown", () => {
     const stdin = new EventEmitter();
     const transport: { onclose?: () => void } = {};
     const close = jest.fn().mockResolvedValue(undefined);
-    const exit = jest.fn((code: number) => undefined as never);
+    const exit = jest.fn(() => undefined as never);
 
     installStdioShutdown({ stdin, transport, close, exit });
 
@@ -32,7 +32,7 @@ describe("stdio shutdown", () => {
     const stdin = new EventEmitter();
     const transport: { onclose?: () => void } = {};
     const close = jest.fn().mockRejectedValue(new Error("close failed"));
-    const exit = jest.fn((code: number) => undefined as never);
+    const exit = jest.fn(() => undefined as never);
 
     installStdioShutdown({ stdin, transport, close, exit });
 
@@ -48,7 +48,7 @@ describe("stdio shutdown", () => {
     const stdin = new EventEmitter();
     const transport: { onclose?: () => void } = {};
     const close = jest.fn();
-    const exit = jest.fn((code: number) => undefined as never);
+    const exit = jest.fn(() => undefined as never);
 
     installStdioShutdown({ stdin, transport, close, exit });
 
