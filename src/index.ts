@@ -17,6 +17,7 @@ import { UserAgentComposer } from "./useragent.js";
 import { getCliArgs } from "./utils.js";
 import { packageVersion } from "./version.js";
 import { DomainsManager } from "./shared/domains.js";
+import { installStdioShutdown } from "./shutdown.js";
 
 function isGitHubCodespaceEnv(): boolean {
   return process.env.CODESPACES === "true" && !!process.env.CODESPACE_NAME;
@@ -120,6 +121,11 @@ async function main() {
   configureAllTools(server, authenticator, getAzureDevOpsClient(authenticator, userAgentComposer, argv.authentication), () => userAgentComposer.userAgent, enabledDomains);
 
   const transport = new StdioServerTransport();
+  installStdioShutdown({
+    stdin: process.stdin,
+    transport,
+    close: () => server.close(),
+  });
   await server.connect(transport);
 }
 
