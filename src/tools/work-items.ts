@@ -7,7 +7,7 @@ import { Readable } from "stream";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebApi } from "azure-devops-node-api";
 import { IRequestHandler } from "azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js";
-import { WorkItemExpand, WorkItemRelation } from "azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js";
+import { WorkItemExpand, WorkItemRelation, WorkItemTypeFieldsExpandLevel } from "azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js";
 import { QueryExpand } from "azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js";
 import { z } from "zod";
 import { batchApiVersion, markdownCommentsApiVersion, getEnumKeys, safeEnumConvert, encodeFormattedValue } from "../utils.js";
@@ -18,6 +18,7 @@ import { getUserIdentityFromEmail } from "./auth.js";
 
 const WORKITEM_TOOLS = {
   wit_work_item: "wit_work_item",
+  wit_work_item_type: "wit_work_item_type",
   wit_query: "wit_query",
   wit_backlog: "wit_backlog",
   wit_work_item_attachment: "wit_work_item_attachment",
@@ -367,6 +368,58 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     }
   );
   witWorkItemTool.update({ title: "Get work items" });
+
+  // --- wit_work_item_type ----------------------------------------------------
+  const witWorkItemTypeTool = server.tool(
+    WORKITEM_TOOLS.wit_work_item_type,
+    "Retrieve work item type metadata and field definitions. Use the action parameter to specify the operation.",
+    {
+      action: z
+        .enum(["get", "list_fields", "get_field"])
+        .describe("The action to perform. Options: get (get work item type metadata), list_fields (list fields for a work item type), get_field (get a single work item type field)."),
+      project: z.string().describe("The name or ID of the Azure DevOps project."),
+      workItemType: z.string().describe("The work item type name."),
+      field: z.string().optional().describe("The field reference name. Required for: get_field."),
+      expand: z
+        .enum(getEnumKeys(WorkItemTypeFieldsExpandLevel) as [string, ...string[]])
+        .optional()
+        .describe("Expand options (None, AllowedValues, DependentFields, All). Used for: list_fields, get_field. Defaults to None."),
+    },
+    async ({ action, project, workItemType, field, expand }) => {
+      try {
+        const connection = await connectionProvider();
+        const workItemApi = await connection.getWorkItemTrackingApi();
+        const expandLevel = safeEnumConvert(WorkItemTypeFieldsExpandLevel, expand);
+
+        if (action === "get") {
+          const workItemTypeInfo = await workItemApi.getWorkItemType(project, workItemType);
+          return { content: [{ type: "text", text: JSON.stringify(workItemTypeInfo, null, 2) }] };
+        }
+
+        if (action === "list_fields") {
+          const fields = await workItemApi.getWorkItemTypeFieldsWithReferences(project, workItemType, expandLevel);
+          return { content: [{ type: "text", text: JSON.stringify(fields, null, 2) }] };
+        }
+
+        if (action === "get_field") {
+          if (!field) return { content: [{ type: "text", text: "field is required for get_field" }], isError: true };
+          const fieldInfo = await workItemApi.getWorkItemTypeFieldWithReferences(project, workItemType, field, expandLevel);
+          return { content: [{ type: "text", text: JSON.stringify(fieldInfo, null, 2) }] };
+        }
+
+        return { content: [{ type: "text", text: `Unknown action: ${action}` }], isError: true };
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+        const messages: Record<string, string> = {
+          get: `Error retrieving work item type: ${errorMessage}`,
+          list_fields: `Error listing work item type fields: ${errorMessage}`,
+          get_field: `Error retrieving work item type field: ${errorMessage}`,
+        };
+        return { content: [{ type: "text", text: messages[action] ?? `Error: ${errorMessage}` }], isError: true };
+      }
+    }
+  );
+  witWorkItemTypeTool.update({ title: "Get work item types and fields" });
 
   // --- wit_query --------------------------------------------------------------
   const witQueryTool = server.tool(
