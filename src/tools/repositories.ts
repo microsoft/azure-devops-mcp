@@ -79,6 +79,7 @@ function trimComment(comment: Comment) {
     publishedDate: comment.publishedDate,
     lastUpdatedDate: comment.lastUpdatedDate,
     lastContentUpdatedDate: comment.lastContentUpdatedDate,
+    ...(comment.parentCommentId !== undefined ? { parentCommentId: comment.parentCommentId } : {}),
   };
 }
 
@@ -1221,6 +1222,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       project: z.string().optional().describe("Project ID or project name. Required when repositoryId is a name instead of a GUID."),
       threadId: z.coerce.number().min(1).optional().describe("The ID of the thread. Required for reply, update, and update_status."),
       commentId: z.coerce.number().min(1).optional().describe("The ID of the comment to update. Required for update."),
+      parentCommentId: z.coerce.number().int().min(1).optional().describe("The ID of the parent comment. Used for reply; defaults to 1."),
       content: z.string().optional().describe("The content of the comment. Required for create, reply, and update."),
       status: z
         .enum(getEnumKeys(CommentThreadStatus) as [string, ...string[]])
@@ -1243,6 +1245,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       project,
       threadId,
       commentId,
+      parentCommentId,
       content,
       status,
       filePath,
@@ -1328,7 +1331,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
           if (!threadId) return { content: [{ type: "text", text: "threadId is required for reply" }], isError: true };
           if (!content) return { content: [{ type: "text", text: "content is required for reply" }], isError: true };
 
-          const comment = await gitApi.createComment({ content, commentType: 1 }, repositoryId, pullRequestId, threadId, project);
+          const comment = await gitApi.createComment({ content, commentType: 1, parentCommentId: parentCommentId ?? 1 }, repositoryId, pullRequestId, threadId, project);
 
           if (!comment) {
             return { content: [{ type: "text", text: `Error: Failed to add comment to thread ${threadId}. The comment was not created successfully.` }], isError: true };

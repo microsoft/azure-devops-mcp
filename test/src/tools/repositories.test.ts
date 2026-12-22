@@ -5031,7 +5031,7 @@ describe("repos tools", () => {
 
       const result = await handler(params);
 
-      expect(mockGitApi.createComment).toHaveBeenCalledWith({ content: "Reply content", commentType: 1 }, "repo123", 456, 789, undefined);
+      expect(mockGitApi.createComment).toHaveBeenCalledWith({ content: "Reply content", commentType: 1, parentCommentId: 1 }, "repo123", 456, 789, undefined);
       expect(mockGitApi.updateThread).not.toHaveBeenCalled();
       expect(JSON.parse(result.content[0].text)).toEqual({
         id: 789,
@@ -5043,6 +5043,37 @@ describe("repos tools", () => {
         publishedDate: "2023-01-01T00:00:00Z",
         lastUpdatedDate: "2023-01-01T00:05:00Z",
         lastContentUpdatedDate: "2023-01-01T00:05:00Z",
+      });
+    });
+
+    it("should use an explicitly provided parentCommentId", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_thread_write);
+      if (!call) throw new Error("repo_pull_request_thread_write tool not registered");
+      const [, , , handler] = call;
+
+      mockGitApi.createComment.mockResolvedValue({
+        id: 790,
+        content: "Nested reply",
+        parentCommentId: 12,
+      });
+
+      const result = await handler({
+        action: "reply",
+        repositoryId: "repo123",
+        pullRequestId: 456,
+        threadId: 789,
+        parentCommentId: 12,
+        content: "Nested reply",
+      });
+
+      expect(mockGitApi.createComment).toHaveBeenCalledWith({ content: "Nested reply", commentType: 1, parentCommentId: 12 }, "repo123", 456, 789, undefined);
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        id: 790,
+        author: {},
+        content: "Nested reply",
+        parentCommentId: 12,
       });
     });
 
@@ -5067,7 +5098,7 @@ describe("repos tools", () => {
         status: "Fixed",
       });
 
-      expect(mockGitApi.createComment).toHaveBeenCalledWith({ content: "Reply content", commentType: 1 }, "repo123", 456, 789, "TestProject");
+      expect(mockGitApi.createComment).toHaveBeenCalledWith({ content: "Reply content", commentType: 1, parentCommentId: 1 }, "repo123", 456, 789, "TestProject");
       expect(mockGitApi.updateThread).toHaveBeenCalledWith({ status: CommentThreadStatus.Fixed }, "repo123", 456, 789, "TestProject");
       expect(JSON.parse(result.content[0].text)).toEqual({
         comment: {
