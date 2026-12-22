@@ -2205,9 +2205,9 @@ describe("configureWorkItemTools", () => {
     it("should call workItemApi.getWorkItemType API with the correct parameters and return the expected result", async () => {
       configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item");
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item_type");
 
-      if (!call) throw new Error("wit_work_item tool not registered");
+      if (!call) throw new Error("wit_work_item_type tool not registered");
       const [, , , handler] = call;
 
       (mockWorkItemTrackingApi.getWorkItemType as jest.Mock).mockResolvedValue([_mockWorkItemType]);
@@ -2217,7 +2217,7 @@ describe("configureWorkItemTools", () => {
         workItemType: "Bug",
       };
 
-      const result = await handler({ action: "get_type", ...params });
+      const result = await handler({ action: "get", ...params });
 
       expect(mockWorkItemTrackingApi.getWorkItemType).toHaveBeenCalledWith(params.project, params.workItemType);
 
@@ -4303,8 +4303,8 @@ describe("configureWorkItemTools", () => {
     it("should handle get_work_item_type errors", async () => {
       configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
-      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item");
-      if (!call) throw new Error("wit_work_item tool not registered");
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item_type");
+      if (!call) throw new Error("wit_work_item_type tool not registered");
       const [, , , handler] = call;
 
       (mockWorkItemTrackingApi.getWorkItemType as jest.Mock).mockRejectedValue(new Error("API Error"));
@@ -4314,7 +4314,7 @@ describe("configureWorkItemTools", () => {
         workItemType: "Bug",
       };
 
-      const result = await handler({ action: "get_type", ...params });
+      const result = await handler({ action: "get", ...params });
 
       expect(result.content[0].text).toBe("Error retrieving work item type: API Error");
       expect(result.isError).toBe(true);
@@ -6360,18 +6360,6 @@ describe("configureWorkItemTools", () => {
       expect(result.content[0].text).toBe("Project selection cancelled.");
     });
 
-    it("get_work_item_type: should return elicitation response when project selection is declined", async () => {
-      configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item");
-      if (!call) throw new Error("wit_work_item not registered");
-      const [, , , handler] = call;
-
-      setupElicitMocks("decline");
-
-      const result = await handler({ action: "get_type", workItemType: "Bug" });
-      expect(result.content[0].text).toBe("Project selection cancelled.");
-    });
-
     it("create_work_item: should return elicitation response when project selection is declined", async () => {
       configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
       const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item_write");
@@ -6633,19 +6621,6 @@ describe("configureWorkItemTools", () => {
 
       await handler({ action: "list_for_iteration", iterationId: "iter-1" });
       expect(mockWorkApi.getIterationWorkItems).toHaveBeenCalledWith({ project: "Contoso", team: undefined }, "iter-1");
-    });
-
-    it("get_work_item_type: should use elicited project when project is not provided", async () => {
-      configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
-      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item");
-      if (!call) throw new Error("wit_work_item not registered");
-      const [, , , handler] = call;
-
-      setupAcceptMocks();
-      (mockWorkItemTrackingApi.getWorkItemType as jest.Mock).mockResolvedValue({});
-
-      await handler({ action: "get_type", workItemType: "Bug" });
-      expect(mockWorkItemTrackingApi.getWorkItemType).toHaveBeenCalledWith("Contoso", "Bug");
     });
 
     it("create_work_item: should use elicited project when project is not provided", async () => {
@@ -7048,9 +7023,9 @@ describe("configureWorkItemTools", () => {
     });
 
     it("get_work_item_type: should return unknown error message for non-Error throws", async () => {
-      const handler = getHandler("wit_work_item");
+      const handler = getHandler("wit_work_item_type");
       (mockWorkItemTrackingApi.getWorkItemType as jest.Mock).mockRejectedValue("string error");
-      const result = await handler({ action: "get_type", project: "P", workItemType: "Bug" });
+      const result = await handler({ action: "get", project: "P", workItemType: "Bug" });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toBe("Error retrieving work item type: Unknown error occurred");
     });
@@ -7239,11 +7214,13 @@ describe("configureWorkItemTools", () => {
       expect(result.content[0].text).toBe("iterationId is required for list_for_iteration");
     });
 
-    it("wit_work_item.get_type: should return error when workItemType is missing", async () => {
-      const handler = getHandler("wit_work_item");
-      const result = await handler({ action: "get_type", project: "P" });
-      expect(result.isError).toBe(true);
-      expect(result.content[0].text).toBe("workItemType is required for get_type");
+    it("wit_work_item: rejects the removed get_type action in its schema", () => {
+      configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item");
+      if (!call) throw new Error("wit_work_item not registered");
+      const schema = z.object(call[2]);
+      expect(schema.safeParse({ action: "get_type", project: "P", workItemType: "Bug" }).success).toBe(false);
+      expect(schema.shape).not.toHaveProperty("workItemType");
     });
 
     it("wit_work_item: should use error fallback when action is unknown and error is thrown", async () => {

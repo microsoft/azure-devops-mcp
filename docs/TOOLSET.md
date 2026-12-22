@@ -40,7 +40,9 @@ Tools also advertise human-readable titles, such as "Get work items" and "Manage
 | [wit_work_item](#wit_work_item)                                     | `list_revisions`       | Get revision history of a work item                                     |
 | [wit_work_item](#wit_work_item)                                     | `list_for_iteration`   | Get work items in a specific team iteration                             |
 | [wit_work_item](#wit_work_item)                                     | `list_for_artifact`    | Find work items linked to artifact URIs                                 |
-| [wit_work_item](#wit_work_item)                                     | `get_type`             | Get metadata for a work item type                                       |
+| [wit_work_item_type](#wit_work_item_type)                           | `get`                  | Get metadata for a work item type                                       |
+| [wit_work_item_type](#wit_work_item_type)                           | `list_fields`          | List fields for a work item type, including optional allowed values     |
+| [wit_work_item_type](#wit_work_item_type)                           | `get_field`            | Get a field for a work item type, including optional allowed values     |
 | [wit_work_item_write](#wit_work_item_write)                         | `create`               | Create a new work item                                                  |
 | [wit_work_item_write](#wit_work_item_write)                         | `update`               | Patch fields and relations; supports `test /rev` concurrency            |
 | [wit_work_item_write](#wit_work_item_write)                         | `update_batch`         | Update multiple work items in one call                                  |
@@ -60,6 +62,8 @@ Tools also advertise human-readable titles, such as "Get work items" and "Manage
 | [wit_work_item_attachment](#wit_work_item_attachment)               |                        | Download a work item attachment; save locally or return as base64       |
 | [wit_work_item_attachment_upload](#wit_work_item_attachment_upload) |                        | Upload a file as a new work item attachment without linking it          |
 | [wit_work_item_attachment_link](#wit_work_item_attachment_link)     |                        | Link an uploaded attachment to a work item                              |
+
+To migrate from `wit_work_item` with `action: "get_type"`, use `wit_work_item_type` with `action: "get"`, `project`, and `workItemType`. Unlike the old action, the new tool requires `project` and does not prompt for it.
 
 ### Repositories
 
