@@ -140,9 +140,9 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
     "Retrieve work item data. Use the action parameter to specify the operation.",
     {
       action: z
-        .enum(["get", "get_batch", "list_comments", "my", "list_revisions", "list_for_iteration", "list_for_artifact", "get_type"])
+        .enum(["get", "get_batch", "list_comments", "my", "list_revisions", "list_for_iteration", "list_for_artifact"])
         .describe(
-          "The action to perform. Options: get (get a single work item by ID), get_batch (get multiple work items by IDs), list_comments (list comments on a work item), my (get work items relevant to the authenticated user), list_revisions (list revisions of a work item), list_for_iteration (list work items for a team iteration), list_for_artifact (find work items linked to artifact URIs), get_type (get metadata for a work item type)."
+          "The action to perform. Options: get (get a single work item by ID), get_batch (get multiple work items by IDs), list_comments (list comments on a work item), my (get work items relevant to the authenticated user), list_revisions (list revisions of a work item), list_for_iteration (list work items for a team iteration), list_for_artifact (find work items linked to artifact URIs)."
         ),
       project: z
         .string()
@@ -167,9 +167,8 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
       skip: z.coerce.number().optional().describe("Number of results to skip for pagination. Used for: list_revisions."),
       team: z.string().optional().describe("Team name or ID. Used for: list_for_iteration."),
       iterationId: z.string().optional().describe("Iteration ID. Required for: list_for_iteration."),
-      workItemType: z.string().optional().describe("Work item type name. Required for: get_type."),
     },
-    async ({ action, project, id, ids, artifactUris, workItemId, fields, asOf, expand, top, continuationToken, includeCompleted, type, skip, team, iterationId, workItemType }) => {
+    async ({ action, project, id, ids, artifactUris, workItemId, fields, asOf, expand, top, continuationToken, includeCompleted, type, skip, team, iterationId }) => {
       try {
         const connection = await connectionProvider();
 
@@ -338,18 +337,6 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
           return { content: [{ type: "text", text: JSON.stringify(workItems, null, 2) }] };
         }
 
-        if (action === "get_type") {
-          if (!workItemType) return { content: [{ type: "text", text: "workItemType is required for get_type" }], isError: true };
-          if (!resolvedProject) {
-            const result = await elicitProject(server, connection, "Select the Azure DevOps project to retrieve the work item type from.");
-            if ("response" in result) return result.response;
-            resolvedProject = result.resolved;
-          }
-          const workItemApi = await connection.getWorkItemTrackingApi();
-          const workItemTypeInfo = await workItemApi.getWorkItemType(resolvedProject, workItemType);
-          return { content: [{ type: "text", text: JSON.stringify(workItemTypeInfo, null, 2) }] };
-        }
-
         return { content: [{ type: "text", text: `Unknown action: ${action}` }], isError: true };
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
@@ -361,7 +348,6 @@ function configureWorkItemTools(server: McpServer, tokenProvider: () => Promise<
           list_revisions: `Error listing work item revisions: ${errorMessage}`,
           list_for_iteration: `Error retrieving work items for iteration: ${errorMessage}`,
           list_for_artifact: `Error retrieving work items for artifact URIs: ${errorMessage}`,
-          get_type: `Error retrieving work item type: ${errorMessage}`,
         };
         return { content: [{ type: "text", text: msgs[action] ?? `Error: ${errorMessage}` }], isError: true };
       }
