@@ -12,7 +12,7 @@ import { RequestOptions } from "http";
 import { Readable } from "stream";
 import { constants, open, realpath } from "fs/promises";
 import * as path from "path";
-import { QueryExpand } from "azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js";
+import { QueryExpand, WorkItemTypeFieldsExpandLevel } from "azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js";
 import { z } from "zod";
 
 jest.mock("fs/promises");
@@ -53,6 +53,8 @@ interface WorkItemTrackingApiMock {
   updateWorkItem: jest.Mock;
   createWorkItem: jest.Mock;
   getWorkItemType: jest.Mock;
+  getWorkItemTypeFieldsWithReferences: jest.Mock;
+  getWorkItemTypeFieldWithReferences: jest.Mock;
   getQuery: jest.Mock;
   queryById: jest.Mock;
   queryByWiql: jest.Mock;
@@ -101,6 +103,8 @@ describe("configureWorkItemTools", () => {
       updateWorkItem: jest.fn(),
       createWorkItem: jest.fn(),
       getWorkItemType: jest.fn(),
+      getWorkItemTypeFieldsWithReferences: jest.fn(),
+      getWorkItemTypeFieldWithReferences: jest.fn(),
       getQuery: jest.fn(),
       queryById: jest.fn(),
       queryByWiql: jest.fn(),
@@ -2218,6 +2222,152 @@ describe("configureWorkItemTools", () => {
       expect(mockWorkItemTrackingApi.getWorkItemType).toHaveBeenCalledWith(params.project, params.workItemType);
 
       expect(result.content[0].text).toBe(JSON.stringify([_mockWorkItemType], null, 2));
+    });
+  });
+
+  describe("wit_work_item_type tool", () => {
+    function getTypeHandler() {
+      configureWorkItemTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wit_work_item_type");
+      if (!call) throw new Error("wit_work_item_type tool not registered");
+      return call[3];
+    }
+
+    it("should list work item type fields with allowed values", async () => {
+      const handler = getTypeHandler();
+      const fields = [{ referenceName: "Custom.Priority", allowedValues: ["High", "Low"] }];
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences as jest.Mock).mockResolvedValue(fields);
+
+      const result = await handler({
+        action: "list_fields",
+        project: "Contoso",
+        workItemType: "Bug",
+        expand: "AllowedValues",
+      });
+
+      expect(mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences).toHaveBeenCalledWith("Contoso", "Bug", WorkItemTypeFieldsExpandLevel.AllowedValues);
+      expect(JSON.parse(result.content[0].text)).toEqual(fields);
+    });
+
+    it("should get a single work item type field", async () => {
+      const handler = getTypeHandler();
+      const field = { referenceName: "Custom.Priority", allowedValues: ["High", "Low"] };
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences as jest.Mock).mockResolvedValue(field);
+
+      const result = await handler({
+        action: "get_field",
+        project: "Contoso",
+        workItemType: "Bug",
+        field: "Custom.Priority",
+        expand: "All",
+      });
+
+      expect(mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences).toHaveBeenCalledWith("Contoso", "Bug", "Custom.Priority", WorkItemTypeFieldsExpandLevel.All);
+      expect(JSON.parse(result.content[0].text)).toEqual(field);
+    });
+
+    it("should require field for get_field", async () => {
+      const handler = getTypeHandler();
+      const result = await handler({ action: "get_field", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("field is required for get_field");
+      expect(mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences).not.toHaveBeenCalled();
+    });
+
+    it("should preserve get type metadata behavior", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemType as jest.Mock).mockResolvedValue(_mockWorkItemType);
+
+      const result = await handler({ action: "get", project: "Contoso", workItemType: "Bug" });
+
+      expect(mockWorkItemTrackingApi.getWorkItemType).toHaveBeenCalledWith("Contoso", "Bug");
+      expect(JSON.parse(result.content[0].text)).toEqual(_mockWorkItemType);
+    });
+
+    it("should default field expansion to None", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences as jest.Mock).mockResolvedValue([]);
+
+      await handler({ action: "list_fields", project: "Contoso", workItemType: "Bug" });
+
+      expect(mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences).toHaveBeenCalledWith("Contoso", "Bug", undefined);
+    });
+
+    it.each([
+      ["None", WorkItemTypeFieldsExpandLevel.None],
+      ["DependentFields", WorkItemTypeFieldsExpandLevel.DependentFields],
+    ])("should pass %s expansion for a field lookup", async (expand, expected) => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences as jest.Mock).mockResolvedValue({});
+
+      await handler({ action: "get_field", project: "Contoso", workItemType: "Bug", field: "Custom.Priority", expand });
+
+      expect(mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences).toHaveBeenCalledWith("Contoso", "Bug", "Custom.Priority", expected);
+    });
+
+    it("should report list fields API errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences as jest.Mock).mockRejectedValue(new Error("API Error"));
+
+      const result = await handler({ action: "list_fields", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error listing work item type fields: API Error");
+    });
+
+    it("should report get field API errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldWithReferences as jest.Mock).mockRejectedValue(new Error("API Error"));
+
+      const result = await handler({
+        action: "get_field",
+        project: "Contoso",
+        workItemType: "Bug",
+        field: "Custom.Priority",
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error retrieving work item type field: API Error");
+    });
+
+    it("should report get type unknown errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemType as jest.Mock).mockRejectedValue("string error");
+
+      const result = await handler({ action: "get", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error retrieving work item type: Unknown error occurred");
+    });
+
+    it("should report unknown list fields errors", async () => {
+      const handler = getTypeHandler();
+      (mockWorkItemTrackingApi.getWorkItemTypeFieldsWithReferences as jest.Mock).mockRejectedValue("string error");
+
+      const result = await handler({ action: "list_fields", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error listing work item type fields: Unknown error occurred");
+    });
+
+    it("should return unknown action for defensive handler calls", async () => {
+      const handler = getTypeHandler();
+
+      const result = await handler({ action: "unsupported", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Unknown action: unsupported");
+    });
+
+    it("should use the generic error fallback for unknown actions that throw", async () => {
+      const handler = getTypeHandler();
+      (connectionProvider as jest.Mock).mockRejectedValue("string error");
+
+      const result = await handler({ action: "unsupported", project: "Contoso", workItemType: "Bug" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("Error: Unknown error occurred");
     });
   });
 
