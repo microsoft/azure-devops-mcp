@@ -66,17 +66,28 @@ const domainsManager = new DomainsManager(argv.domains);
 export const enabledDomains = domainsManager.getEnabledDomains();
 
 function getAzureDevOpsClient(getAzureDevOpsToken: () => Promise<string>, userAgentComposer: UserAgentComposer, authType: string): () => Promise<WebApi> {
+  let cachedClientConnection: WebApi | undefined;
+  let cachedOnKey: string | undefined;
+
   return async () => {
     const accessToken = await getAzureDevOpsToken();
+    const cacheKey = authType + ":" + accessToken;
+    if (cachedClientConnection && cachedOnKey === cacheKey) {
+      logger.debug("Reusing cached Azure DevOps client connection");
+      return cachedClientConnection;
+    }
+
     // For pat, accessToken is base64("{email}:{token}"). Decode to extract the token part,
     // since getPersonalAccessTokenHandler prepends ":" internally and just needs the raw token.
     const authHandler = authType === "pat" ? getPersonalAccessTokenHandler(Buffer.from(accessToken, "base64").toString("utf8").split(":").slice(1).join(":")) : getBearerHandler(accessToken);
-    const connection = new WebApi(orgUrl, authHandler, undefined, {
+
+    cachedOnKey = cacheKey;
+    cachedClientConnection = new WebApi(orgUrl, authHandler, undefined, {
       productName: "AzureDevOps.MCP",
       productVersion: packageVersion,
       userAgent: userAgentComposer.userAgent,
     });
-    return connection;
+    return cachedClientConnection;
   };
 }
 
