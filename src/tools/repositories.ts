@@ -265,6 +265,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
         .describe(
           "Whether to include the list of changed files, compared against the common commit (iteration 0). When changedFilesSummary returns a nextSkip greater than 0, pass nextSkip and nextTop back as skip and top for the next page. Used for get."
         ),
+      iterationId: z.coerce.number().int().min(1).optional().describe("Pull request iteration ID for get with includeChangedFiles. Defaults to the latest iteration."),
       top: z.coerce.number().default(100).describe("The maximum number of pull requests to return (list), or of changed files to return (get with includeChangedFiles). Defaults to 100."),
       skip: z.coerce.number().default(0).describe("The number of pull requests to skip (list), or of changed files to skip (get with includeChangedFiles). Defaults to 0."),
       created_by_me: z.boolean().default(false).describe("Filter pull requests created by the current user. Used for list."),
@@ -296,6 +297,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       includeWorkItemRefs,
       includeLabels,
       includeChangedFiles,
+      iterationId,
       top,
       skip,
       created_by_me,
@@ -346,6 +348,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
         if (action === "get") {
           if (!repositoryId) return { content: [{ type: "text", text: "repositoryId is required for get" }], isError: true };
           if (!pullRequestId) return { content: [{ type: "text", text: "pullRequestId is required for get" }], isError: true };
+          if (iterationId !== undefined && !includeChangedFiles) return { content: [{ type: "text", text: "includeChangedFiles is required when iterationId is provided" }], isError: true };
           if (!project && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(repositoryId)) {
             return {
               content: [{ type: "text", text: "When repositoryId is a repository name, project is required. Provide the project name or ID, or use the repository GUID." }],
@@ -373,29 +376,30 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
 
           if (includeChangedFiles) {
             try {
-              const iterations = await gitApi.getPullRequestIterations(repositoryId, pullRequestId, project);
-              if (iterations?.length) {
-                const latestIteration = iterations[iterations.length - 1];
-                if (latestIteration.id != null) {
-                  const changes = await gitApi.getPullRequestIterationChanges(repositoryId, pullRequestId, latestIteration.id, project, top, skip);
-                  enhancedResponse = {
-                    ...enhancedResponse,
-                    changedFilesSummary: {
-                      changeEntries: changes?.changeEntries ?? [],
-                      fileCount: changes?.changeEntries?.length ?? 0,
-                      firstComparingIteration: 0,
-                      secondComparingIteration: latestIteration.id,
-                      nextSkip: changes?.nextSkip,
-                      nextTop: changes?.nextTop,
-                    },
-                  };
-                } else {
-                  enhancedResponse = { ...enhancedResponse, changedFilesSummary: { changeEntries: [], fileCount: 0 } };
-                }
+              const iterations = iterationId === undefined ? await gitApi.getPullRequestIterations(repositoryId, pullRequestId, project) : undefined;
+              const selectedIteration = iterationId === undefined ? iterations?.[iterations.length - 1] : await gitApi.getPullRequestIteration(repositoryId, pullRequestId, iterationId, project);
+              if (iterationId !== undefined && selectedIteration?.id !== iterationId) throw new Error(`Pull request iteration ${iterationId} not found.`);
+              if (selectedIteration?.id != null) {
+                const changes = await gitApi.getPullRequestIterationChanges(repositoryId, pullRequestId, selectedIteration.id, project, top, skip);
+                enhancedResponse = {
+                  ...enhancedResponse,
+                  changedFilesSummary: {
+                    changeEntries: changes?.changeEntries ?? [],
+                    fileCount: changes?.changeEntries?.length ?? 0,
+                    firstComparingIteration: 0,
+                    secondComparingIteration: selectedIteration.id,
+                    sourceRefCommitId: selectedIteration.sourceRefCommit?.commitId,
+                    targetRefCommitId: selectedIteration.targetRefCommit?.commitId,
+                    commonRefCommitId: selectedIteration.commonRefCommit?.commitId,
+                    nextSkip: changes?.nextSkip,
+                    nextTop: changes?.nextTop,
+                  },
+                };
               } else {
                 enhancedResponse = { ...enhancedResponse, changedFilesSummary: { changeEntries: [], fileCount: 0 } };
               }
             } catch (error) {
+              if (iterationId !== undefined) throw error;
               console.warn(`Error fetching PR changed files: ${error instanceof Error ? error.message : "Unknown error"}`);
               enhancedResponse = { ...enhancedResponse, changedFilesSummary: {} };
             }
