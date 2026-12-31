@@ -21,7 +21,7 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
       action: z
         .enum(["list_wikis", "get_wiki", "list_pages", "get_page", "get_page_content"])
         .describe(
-          "The action to perform. Options: list_wikis (list all wikis in an organization or project), get_wiki (get details of a specific wiki), list_pages (list pages in a wiki), get_page (get wiki page metadata without content), get_page_content (retrieve wiki page content)."
+          "The action to perform. Options: list_wikis (list all wikis in an organization or project), get_wiki (get details of a specific wiki), list_pages (list pages in a wiki), get_page (get wiki page metadata and optionally content), get_page_content (retrieve wiki page content)."
         ),
       wikiIdentifier: z.string().optional().describe("The unique identifier of the wiki. Required for get_wiki, list_pages, get_page, and get_page_content (unless url is provided)."),
       project: z.string().optional().describe("The project name or ID. Required for list_pages and get_page. Optional for list_wikis, get_wiki, and get_page_content."),
@@ -39,8 +39,10 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
         .enum(["None", "OneLevel", "OneLevelPlusNestedEmptyFolders", "Full"])
         .optional()
         .describe("Recursion level for subpages. Used for get_page. 'None' returns only the specified page. 'OneLevel' includes direct children. 'Full' includes all descendants."),
+      includeContent: z.boolean().optional().describe("Include the page content in get_page. For edits, use the eTag returned with this content; do not overwrite if no eTag is returned."),
+      branch: z.string().optional().describe("Branch to read for get_page. Use the same branch when updating the page."),
     },
-    async ({ action, wikiIdentifier, project, path, url, top = 20, continuationToken, pageViewsForDays, recursionLevel }) => {
+    async ({ action, wikiIdentifier, project, path, url, top = 20, continuationToken, pageViewsForDays, recursionLevel, includeContent, branch }) => {
       try {
         const connection = await connectionProvider();
 
@@ -126,6 +128,13 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
           if (recursionLevel) {
             params.append("recursionLevel", recursionLevel);
           }
+          if (includeContent) {
+            params.append("includeContent", "true");
+          }
+          if (branch) {
+            params.append("versionDescriptor.versionType", "branch");
+            params.append("versionDescriptor.version", branch);
+          }
 
           const fetchUrl = `${baseUrl}/${encodeURIComponent(project)}/_apis/wiki/wikis/${encodeURIComponent(wikiIdentifier)}/pages?${params.toString()}`;
 
@@ -141,7 +150,11 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
             throw new Error(`Failed to get wiki page (${response.status}): ${errorText}`);
           }
 
-          const pageData = await response.json();
+          const pageData = { ...(await response.json()), eTag: response.headers?.get("etag") ?? undefined };
+
+          if (includeContent) {
+            return createExternalContentResponse(pageData, "wiki page");
+          }
 
           return {
             content: [{ type: "text", text: JSON.stringify(pageData, null, 2) }],
@@ -276,7 +289,11 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
       path: z.string().describe("The path of the wiki page (e.g., '/Home' or '/Documentation/Setup')."),
       content: z.string().describe("The content of the wiki page in markdown format."),
       project: z.string().optional().describe("The project name or ID where the wiki is located. If not provided, the default project will be used."),
-      etag: z.string().optional().describe("ETag for editing existing pages (optional, will be fetched if not provided)."),
+      etag: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("ETag returned by get_page with includeContent on the same branch. The update fails if the page has changed. If omitted, the current page can be overwritten."),
       branch: z.string().default("wikiMaster").describe("The branch name for the wiki repository. Defaults to 'wikiMaster' which is the default branch for Azure DevOps wikis."),
     },
     async ({ wikiIdentifier, path, content, project, etag, branch = "wikiMaster" }) => {
@@ -293,55 +310,64 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
         const projectParam = project || "";
         const url = `${baseUrl}/${encodeURIComponent(projectParam)}/_apis/wiki/wikis/${encodeURIComponent(wikiIdentifier)}/pages?path=${encodedPath}&versionDescriptor.versionType=branch&versionDescriptor.version=${encodeURIComponent(branch)}&api-version=7.1`;
 
-        // First, try to create a new page (PUT without ETag)
+        if (etag === "") {
+          return { content: [{ type: "text", text: "ETag must not be empty." }], isError: true };
+        }
+
         const createResponse = await fetch(url, {
           method: "PUT",
           headers: {
             "Authorization": `Bearer ${accessToken}`,
             "Content-Type": "application/json",
             "User-Agent": userAgentProvider(),
+            ...(etag !== undefined ? { "If-Match": etag } : {}),
           },
           body: JSON.stringify({ content: content }),
         });
 
         if (createResponse.ok) {
           const result = await createResponse.json();
+          const eTag = createResponse.headers?.get("etag");
+          if (eTag) result.eTag = eTag;
           return {
             content: [
               {
                 type: "text",
-                text: `Successfully created wiki page at path: ${normalizedPath}. Response: ${JSON.stringify(result, null, 2)}`,
+                text: `Successfully ${etag !== undefined ? "updated" : "created"} wiki page at path: ${normalizedPath}. Response: ${JSON.stringify(result, null, 2)}`,
               },
             ],
           };
         }
 
+        if (etag !== undefined) {
+          const errorText = await createResponse.text();
+          if (createResponse.status === 412) {
+            throw new Error(`The wiki page changed since it was read. Read it again before updating (412): ${errorText}`);
+          }
+          throw new Error(`Failed to update page (${createResponse.status}): ${errorText}`);
+        }
+
         // If creation failed with 409 (Conflict) or 500 (Page exists), try to update it
         if (createResponse.status === 409 || createResponse.status === 500) {
-          // Page exists, we need to get the ETag and update it
-          let currentEtag = etag;
+          const getResponse = await fetch(url, {
+            method: "GET",
+            headers: {
+              "Authorization": `Bearer ${accessToken}`,
+              "User-Agent": userAgentProvider(),
+            },
+          });
+
+          let currentEtag: string | undefined;
+          if (getResponse.ok) {
+            currentEtag = getResponse.headers.get("etag") || getResponse.headers.get("ETag") || undefined;
+            if (!currentEtag) {
+              const pageData = await getResponse.json();
+              currentEtag = pageData.eTag;
+            }
+          }
 
           if (!currentEtag) {
-            // Fetch current page to get ETag
-            const getResponse = await fetch(url, {
-              method: "GET",
-              headers: {
-                "Authorization": `Bearer ${accessToken}`,
-                "User-Agent": userAgentProvider(),
-              },
-            });
-
-            if (getResponse.ok) {
-              currentEtag = getResponse.headers.get("etag") || getResponse.headers.get("ETag") || undefined;
-              if (!currentEtag) {
-                const pageData = await getResponse.json();
-                currentEtag = pageData.eTag;
-              }
-            }
-
-            if (!currentEtag) {
-              throw new Error("Could not retrieve ETag for existing page");
-            }
+            throw new Error("Could not retrieve ETag for existing page");
           }
 
           // Now update the existing page with ETag
@@ -358,6 +384,8 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
 
           if (updateResponse.ok) {
             const result = await updateResponse.json();
+            const eTag = updateResponse.headers?.get("etag");
+            if (eTag) result.eTag = eTag;
             return {
               content: [
                 {
@@ -368,6 +396,9 @@ function configureWikiTools(server: McpServer, tokenProvider: () => Promise<stri
             };
           } else {
             const errorText = await updateResponse.text();
+            if (updateResponse.status === 412) {
+              throw new Error(`The wiki page changed since it was read. Read it again before updating (412): ${errorText}`);
+            }
             throw new Error(`Failed to update page (${updateResponse.status}): ${errorText}`);
           }
         } else {
