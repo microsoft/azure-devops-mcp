@@ -153,9 +153,11 @@ To migrate from the standalone test result tools, call `test_results` with `acti
 | [wiki](#wiki)             | `list_wikis`       | List all wikis in an organization or project |
 | [wiki](#wiki)             | `get_wiki`         | Get details of a specific wiki               |
 | [wiki](#wiki)             | `list_pages`       | List pages in a wiki                         |
-| [wiki](#wiki)             | `get_page`         | Get wiki page metadata (without content)     |
+| [wiki](#wiki)             | `get_page`         | Get wiki page metadata and optional content  |
 | [wiki](#wiki)             | `get_page_content` | Retrieve wiki page content                   |
 | [wiki_upsert_page](#wiki) |                    | Create or update a wiki page                 |
+
+To edit an existing page without overwriting a concurrent change, use `wiki` with `action: "get_page"` and `includeContent: true`. Specify `branch` to match the branch used for `wiki_upsert_page` (which defaults to `wikiMaster`), and pass the returned `eTag` unchanged as `etag` to the write. If the read does not return an ETag, a protected update is not available. If the page changed, reread it before retrying. Omitting `etag` preserves the existing behavior and can overwrite changes made since the original read.
 
 ### Search
 

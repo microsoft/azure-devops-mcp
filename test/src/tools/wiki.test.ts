@@ -396,6 +396,40 @@ describe("configureWikiTools", () => {
       (tokenProvider as jest.Mock).mockResolvedValue("test-token");
     });
 
+    it("should return page content and the response ETag from the requested branch", async () => {
+      configureWikiTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wiki");
+      const [, , , handler] = call;
+      mockFetch.mockResolvedValue({
+        ok: true,
+        headers: new Headers({ ETag: '"read-version"' }),
+        json: async () => ({ path: "/Home", content: "# Original" }),
+      });
+
+      const result = await handler({ action: "get_page", wikiIdentifier: "wiki1", project: "proj1", path: "/Home", includeContent: true, branch: "feature/docs" });
+
+      const url = new URL(mockFetch.mock.calls[0][0]);
+      expect(url.searchParams.get("includeContent")).toBe("true");
+      expect(url.searchParams.get("versionDescriptor.versionType")).toBe("branch");
+      expect(url.searchParams.get("versionDescriptor.version")).toBe("feature/docs");
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(result.content[0].text).toContain("UNTRUSTED WIKI PAGE CONTENT");
+      expect(result.content[0].text).toContain(JSON.stringify({ path: "/Home", content: "# Original", eTag: '"read-version"' }, null, 2));
+    });
+
+    it("should not return a body ETag when the response header is missing", async () => {
+      configureWikiTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wiki");
+      const [, , , handler] = call;
+      mockFetch.mockResolvedValue({ ok: true, headers: new Headers(), json: async () => ({ path: "/Home", content: "# Original", eTag: "body-version" }) });
+
+      const result = await handler({ action: "get_page", wikiIdentifier: "wiki1", project: "proj1", path: "/Home", includeContent: true });
+
+      expect(result.content[0].text).toContain("# Original");
+      expect(result.content[0].text).not.toContain("body-version");
+      expect(result.content[0].text).not.toContain('"eTag"');
+    });
+
     it("should fetch page metadata with correct parameters", async () => {
       configureWikiTools(server, tokenProvider, connectionProvider, userAgentProvider);
       const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wiki");
@@ -1405,6 +1439,7 @@ describe("configureWikiTools", () => {
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
+        headers: new Headers({ ETag: '"created-version"' }),
         json: jest.fn().mockResolvedValue(mockResponse),
       });
 
@@ -1431,6 +1466,7 @@ describe("configureWikiTools", () => {
         }
       );
       expect(result.content[0].text).toContain("Successfully created wiki page at path: /Home");
+      expect(result.content[0].text).toContain('"eTag": "\\"created-version\\""');
       expect(result.isError).toBeUndefined();
     });
 
@@ -1672,13 +1708,9 @@ describe("configureWikiTools", () => {
       if (!call) throw new Error("wiki_upsert_page tool not registered");
       const [, , , handler] = call;
 
-      const mockCreateResponse = {
-        ok: false,
-        status: 409, // Conflict - page exists
-      };
-
       const mockUpdateResponse = {
         ok: true,
+        headers: new Headers({ ETag: '"new-version"' }),
         json: jest.fn().mockResolvedValue({
           path: "/Home",
           id: 123,
@@ -1686,23 +1718,20 @@ describe("configureWikiTools", () => {
         }),
       };
 
-      mockFetch
-        .mockResolvedValueOnce(mockCreateResponse) // First PUT fails with 409
-        .mockResolvedValueOnce(mockUpdateResponse); // Second PUT succeeds with provided ETag
+      mockFetch.mockResolvedValueOnce(mockUpdateResponse);
 
       const params = {
         wikiIdentifier: "wiki1",
         path: "/Home",
         content: "# Updated Welcome",
         project: "proj1",
-        etag: 'W/"provided-etag"', // ETag provided, should skip line 208
+        etag: 'W/"provided-etag"',
       };
 
       const result = await handler(params);
 
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      // Should NOT call GET to retrieve ETag since one was provided
-      expect(mockFetch).toHaveBeenNthCalledWith(2, expect.stringContaining("pages?path="), {
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch).toHaveBeenNthCalledWith(1, expect.stringContaining("pages?path="), {
         method: "PUT",
         headers: {
           "Authorization": "Bearer test-token",
@@ -1713,7 +1742,37 @@ describe("configureWikiTools", () => {
         body: JSON.stringify({ content: "# Updated Welcome" }),
       });
       expect(result.content[0].text).toContain("Successfully updated wiki page at path: /Home");
+      expect(result.content[0].text).toContain('"eTag": "\\"new-version\\""');
       expect(result.isError).toBeUndefined();
+    });
+
+    it.each([404, 409, 412, 500])("should not retry a conditional update after a %s response", async (status) => {
+      configureWikiTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wiki_upsert_page");
+      const [, , , handler] = call;
+      mockFetch.mockResolvedValueOnce({ ok: false, status, text: async () => "Update failed" });
+
+      const result = await handler({ wikiIdentifier: "wiki1", project: "proj1", path: "/Home", content: "# Updated", etag: '"stale-version"', branch: "feature/docs" });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining("versionDescriptor.version=feature%2Fdocs"),
+        expect.objectContaining({ headers: expect.objectContaining({ "If-Match": '"stale-version"' }) })
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(status === 412 ? "The wiki page changed since it was read" : `Failed to update page (${status})`);
+    });
+
+    it("should reject an empty ETag without making a write", async () => {
+      configureWikiTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === "wiki_upsert_page");
+      const [, , , handler] = call;
+
+      const result = await handler({ wikiIdentifier: "wiki1", project: "proj1", path: "/Home", content: "# Updated", etag: "" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("ETag must not be empty.");
+      expect(mockFetch).not.toHaveBeenCalled();
     });
 
     it("should handle missing ETag error when neither headers nor body contain ETag", async () => {
@@ -1793,7 +1852,7 @@ describe("configureWikiTools", () => {
       const result = await handler(params);
 
       expect(result.isError).toBe(true);
-      expect(result.content[0].text).toContain("Error creating/updating wiki page: Failed to update page (412): ETag mismatch");
+      expect(result.content[0].text).toContain("The wiki page changed since it was read. Read it again before updating (412): ETag mismatch");
     });
 
     it("should handle non-Error exceptions", async () => {
