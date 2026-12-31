@@ -103,6 +103,10 @@ For file or folder history, call `repo_search_commits` with `itemPath` (for exam
 
 Use `repo_pull_request` with `list_policy_evaluations`, `project`, and `pullRequestId` to inspect branch-policy results. Use `repo_pull_request_write` with `complete` and `lastMergeSourceCommit` to complete a PR only when the source branch still matches the reviewed commit. The complete action does not support policy bypass.
 
+To add required reviewers, use `repo_pull_request_write` with `action: "update_reviewers"`, `reviewerAction: "add"`, `reviewerIds`, and `isRequired: true`. Set `isRequired: false` to add optional reviewers explicitly, or omit it to use the existing batch-add behavior. The same value applies to every reviewer in the request, and the response includes the API's `isRequired` value when available.
+
+Existing reviewers are left unchanged when their required status matches. Requests to change an existing reviewer's required status are rejected to avoid potentially resetting votes. When adding multiple reviewers with `isRequired`, an error may follow earlier successful additions; check the pull request before retrying, as the failed request may also have succeeded.
+
 ### Pipelines
 
 > **Note:** The pipeline tools are being aligned with the [Azure DevOps remote MCP server](https://learn.microsoft.com/en-us/azure/devops/mcp-server/remote-mcp-server?view=azure-devops#pipelines) tool structure.

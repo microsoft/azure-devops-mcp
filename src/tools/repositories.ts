@@ -19,6 +19,7 @@ import {
   GitPullRequestMergeStrategy,
   GitPullRequest,
   GitPullRequestCommentThread,
+  IdentityRefWithVote,
   Comment,
   ItemContentType,
   VersionControlChangeType,
@@ -964,6 +965,10 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       bypassReason: z.string().optional().describe("Reason for bypassing branch policies. Used for update only when bypassPolicy is true."),
       reviewerIds: z.array(z.string()).optional().describe("List of reviewer IDs. Required for update_reviewers."),
       reviewerAction: z.enum(["add", "remove"]).optional().describe("Whether to add or remove reviewers. Required for update_reviewers."),
+      isRequired: z
+        .boolean()
+        .optional()
+        .describe("Whether added reviewers are required. Used for update_reviewers when reviewerAction is add. Cannot change the required status of existing reviewers."),
       vote: z.enum(["Approved", "ApprovedWithSuggestions", "NoVote", "WaitingForAuthor", "Rejected"]).optional().describe("The vote to cast. Required for vote."),
       lastMergeSourceCommit: z.string().min(1).optional().describe("Expected source branch commit ID. Required for complete."),
     },
@@ -990,6 +995,7 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
       bypassReason,
       reviewerIds,
       reviewerAction,
+      isRequired,
       vote,
       lastMergeSourceCommit,
     }) => {
@@ -1137,20 +1143,72 @@ function configureRepoTools(server: McpServer, tokenProvider: () => Promise<stri
           if (!pullRequestId) return { content: [{ type: "text", text: "pullRequestId is required for update_reviewers" }], isError: true };
           if (!reviewerIds || reviewerIds.length === 0) return { content: [{ type: "text", text: "reviewerIds is required for update_reviewers" }], isError: true };
           if (!reviewerAction) return { content: [{ type: "text", text: "reviewerAction is required for update_reviewers" }], isError: true };
+          if (reviewerAction === "remove" && isRequired !== undefined) return { content: [{ type: "text", text: "isRequired can only be used when reviewerAction is add" }], isError: true };
 
           if (reviewerAction === "add") {
-            const updatedReviewers = await gitApi.createPullRequestReviewers(
-              reviewerIds.map((id) => ({ id })),
-              repositoryId,
-              pullRequestId,
-              project
-            );
+            let updatedReviewers: IdentityRefWithVote[];
+            if (isRequired === undefined) {
+              updatedReviewers = await gitApi.createPullRequestReviewers(
+                reviewerIds.map((id) => ({ id })),
+                repositoryId,
+                pullRequestId,
+                project
+              );
+            } else {
+              const existingReviewers = await gitApi.getPullRequestReviewers(repositoryId, pullRequestId, project);
+              const existingById = new Map<string, IdentityRefWithVote>();
+              for (const reviewer of existingReviewers) {
+                if (reviewer.id) existingById.set(reviewer.id.toLowerCase(), reviewer);
+              }
+              const uniqueIds = [...new Map(reviewerIds.map((id) => [id.toLowerCase(), id])).values()];
+              const conflicts = uniqueIds.filter((id) => {
+                const reviewer = existingById.get(id.toLowerCase());
+                return reviewer && reviewer.isRequired !== isRequired;
+              });
+              if (conflicts.length > 0) {
+                return { content: [{ type: "text", text: `Cannot change isRequired for existing reviewers: ${conflicts.join(", ")}.` }], isError: true };
+              }
+
+              updatedReviewers = [];
+              for (const [index, reviewerId] of uniqueIds.entries()) {
+                const existing = existingById.get(reviewerId.toLowerCase());
+                if (existing) {
+                  updatedReviewers.push(existing);
+                  continue;
+                }
+                try {
+                  updatedReviewers.push(await gitApi.createPullRequestReviewer({ id: reviewerId, vote: 0, isRequired }, repositoryId, pullRequestId, reviewerId, project));
+                } catch (error) {
+                  const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+                  return {
+                    content: [
+                      {
+                        type: "text",
+                        text: JSON.stringify(
+                          {
+                            error: errorMessage,
+                            failedReviewerId: reviewerId,
+                            completedReviewers: updatedReviewers,
+                            remainingReviewerIds: uniqueIds.slice(index + 1),
+                            message: "Check the pull request before retrying; the failed reviewer may have been added.",
+                          },
+                          null,
+                          2
+                        ),
+                      },
+                    ],
+                    isError: true,
+                  };
+                }
+              }
+            }
 
             const trimmedResponse = updatedReviewers.map((item) => ({
               displayName: item.displayName,
               id: item.id,
               uniqueName: item.uniqueName,
               vote: item.vote,
+              isRequired: item.isRequired,
               hasDeclined: item.hasDeclined,
               isFlagged: item.isFlagged,
             }));
