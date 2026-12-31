@@ -46,6 +46,7 @@ describe("repos tools", () => {
     createPullRequest: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     createPullRequestReviewers: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     createPullRequestReviewer: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
+    getPullRequestReviewers: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     deletePullRequestReviewer: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getRepositories: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getPullRequests: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
@@ -83,6 +84,7 @@ describe("repos tools", () => {
       createPullRequest: jest.fn(),
       createPullRequestReviewers: jest.fn(),
       createPullRequestReviewer: jest.fn(),
+      getPullRequestReviewers: jest.fn(),
       deletePullRequestReviewer: jest.fn(),
       getRepositories: jest.fn(),
       getPullRequests: jest.fn(),
@@ -1810,6 +1812,113 @@ describe("repos tools", () => {
   });
 
   describe("repo_update_pull_request_reviewers", () => {
+    it.each([true, false])("should add reviewers with isRequired %s", async (isRequired) => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequestReviewers.mockResolvedValue([]);
+      mockGitApi.createPullRequestReviewer.mockResolvedValueOnce({ id: "reviewer1", isRequired }).mockResolvedValueOnce({ id: "reviewer2", isRequired });
+
+      const result = await handler({
+        action: "update_reviewers",
+        repositoryId: "repo123",
+        pullRequestId: 456,
+        project: "test-project",
+        reviewerIds: ["reviewer1", "reviewer2"],
+        reviewerAction: "add",
+        isRequired,
+      });
+
+      expect(mockGitApi.getPullRequestReviewers).toHaveBeenCalledWith("repo123", 456, "test-project");
+      expect(mockGitApi.createPullRequestReviewers).not.toHaveBeenCalled();
+      expect(mockGitApi.createPullRequestReviewer).toHaveBeenCalledWith({ id: "reviewer1", vote: 0, isRequired }, "repo123", 456, "reviewer1", "test-project");
+      expect(mockGitApi.createPullRequestReviewer).toHaveBeenCalledWith({ id: "reviewer2", vote: 0, isRequired }, "repo123", 456, "reviewer2", "test-project");
+      expect(JSON.parse(result.content[0].text)).toEqual([
+        { id: "reviewer1", isRequired },
+        { id: "reviewer2", isRequired },
+      ]);
+    });
+
+    it("should preserve matching reviewers and ignore existing reviewers without IDs", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequestReviewers.mockResolvedValue([{ displayName: "Reviewer without ID" }, { id: "EXISTING", isRequired: true, vote: 10 }]);
+      mockGitApi.createPullRequestReviewer.mockResolvedValue({ id: "new", isRequired: true });
+
+      const result = await handler({ action: "update_reviewers", repositoryId: "repo123", pullRequestId: 456, reviewerIds: ["existing", "new", "NEW"], reviewerAction: "add", isRequired: true });
+
+      expect(mockGitApi.createPullRequestReviewer).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(result.content[0].text)).toEqual([
+        { id: "EXISTING", isRequired: true, vote: 10 },
+        { id: "new", isRequired: true },
+      ]);
+    });
+
+    it("should reject changes to an existing reviewer's required status before adding anyone", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequestReviewers.mockResolvedValue([{ id: "existing", isRequired: false, vote: 10 }]);
+
+      const result = await handler({ action: "update_reviewers", repositoryId: "repo123", pullRequestId: 456, reviewerIds: ["new", "existing"], reviewerAction: "add", isRequired: true });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Cannot change isRequired for existing reviewers: existing");
+      expect(mockGitApi.createPullRequestReviewer).not.toHaveBeenCalled();
+    });
+
+    it("should report completed and remaining reviewers when an addition fails", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequestReviewers.mockResolvedValue([]);
+      mockGitApi.createPullRequestReviewer.mockResolvedValueOnce({ id: "first", isRequired: true }).mockRejectedValueOnce(new Error("Addition failed"));
+
+      const result = await handler({ action: "update_reviewers", repositoryId: "repo123", pullRequestId: 456, reviewerIds: ["first", "second", "third"], reviewerAction: "add", isRequired: true });
+
+      expect(result.isError).toBe(true);
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        error: "Addition failed",
+        failedReviewerId: "second",
+        completedReviewers: [{ id: "first", isRequired: true }],
+        remainingReviewerIds: ["third"],
+        message: "Check the pull request before retrying; the failed reviewer may have been added.",
+      });
+      expect(mockGitApi.createPullRequestReviewer).toHaveBeenCalledTimes(2);
+    });
+
+    it("should report an unknown error when adding a reviewer rejects without an Error", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequestReviewers.mockResolvedValue([]);
+      mockGitApi.createPullRequestReviewer.mockRejectedValue("Addition failed");
+
+      const result = await handler({ action: "update_reviewers", repositoryId: "repo123", pullRequestId: 456, reviewerIds: ["reviewer1"], reviewerAction: "add", isRequired: true });
+
+      expect(result.isError).toBe(true);
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        error: "Unknown error occurred",
+        failedReviewerId: "reviewer1",
+        completedReviewers: [],
+        remainingReviewerIds: [],
+        message: "Check the pull request before retrying; the failed reviewer may have been added.",
+      });
+    });
+
+    it("should reject isRequired when removing reviewers", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request_write);
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "update_reviewers", repositoryId: "repo123", pullRequestId: 456, reviewerIds: ["reviewer1"], reviewerAction: "remove", isRequired: false });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("isRequired can only be used when reviewerAction is add");
+      expect(mockGitApi.deletePullRequestReviewer).not.toHaveBeenCalled();
+    });
+
     it("should add reviewers to pull request", async () => {
       configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
 
@@ -1832,6 +1941,8 @@ describe("repos tools", () => {
       const result = await handler(params);
 
       expect(mockGitApi.createPullRequestReviewers).toHaveBeenCalledWith([{ id: "reviewer1" }, { id: "reviewer2" }], "repo123", 456, "test-project");
+      expect(mockGitApi.getPullRequestReviewers).not.toHaveBeenCalled();
+      expect(mockGitApi.createPullRequestReviewer).not.toHaveBeenCalled();
 
       expect(result.content[0].text).toBe(JSON.stringify(mockReviewers, null, 2));
     });
