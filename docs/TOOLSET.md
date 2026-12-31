@@ -101,6 +101,8 @@ To migrate from `wit_work_item` with `action: "get_type"`, use `wit_work_item_ty
 
 For file or folder history, call `repo_search_commits` with `itemPath` (for example, `/src/app.ts`) and a single `repository` entry. Provide `project` if using a repository name. Omit `searchText`; use `includeWorkItems: true` to return linked work items and `historyMode` to control how Git history is walked. Use `top` and `skip` to paginate.
 
+Use `repo_pull_request` with `get` and `includeChangedFiles: true` to return the selected iteration's source, target, and common commit IDs in `changedFilesSummary`. Set `iterationId` for a specific iteration; otherwise, the latest is used. When paging, pass the same iteration ID with `nextSkip` and `nextTop` to keep the comparison consistent.
+
 Use `repo_pull_request` with `list_policy_evaluations`, `project`, and `pullRequestId` to inspect branch-policy results. Use `repo_pull_request_write` with `complete` and `lastMergeSourceCommit` to complete a PR only when the source branch still matches the reviewed commit. The complete action does not support policy bypass.
 
 ### Pipelines

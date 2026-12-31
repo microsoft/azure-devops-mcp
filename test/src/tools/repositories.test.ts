@@ -66,6 +66,7 @@ describe("repos tools", () => {
     getPullRequestQuery: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     updateRefs: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getPullRequestIterationChanges: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
+    getPullRequestIteration: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getPullRequestIterations: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getPullRequestById: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
     getItems: jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
@@ -4763,7 +4764,10 @@ describe("repos tools", () => {
         { changeTrackingId: 1, item: { path: "/src/file1.ts" }, changeType: 2 },
         { changeTrackingId: 2, item: { path: "/src/file2.ts" }, changeType: 1 },
       ];
-      mockGitApi.getPullRequestIterations.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+      mockGitApi.getPullRequestIterations.mockResolvedValue([
+        { id: 1 },
+        { id: 2, sourceRefCommit: { commitId: "source" }, targetRefCommit: { commitId: "target" }, commonRefCommit: { commitId: "common" } },
+      ]);
       mockGitApi.getPullRequestIterationChanges.mockResolvedValue({ changeEntries: mockChangeEntries });
 
       const params = {
@@ -4784,7 +4788,87 @@ describe("repos tools", () => {
         fileCount: 2,
         firstComparingIteration: 0,
         secondComparingIteration: 2,
+        sourceRefCommitId: "source",
+        targetRefCommitId: "target",
+        commonRefCommitId: "common",
       });
+    });
+
+    it("should include changed files and commit IDs for the requested iteration", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequest.mockResolvedValue({ pullRequestId: 123 });
+      mockGitApi.getPullRequestIteration.mockResolvedValue({ id: 2, sourceRefCommit: { commitId: "source2" }, targetRefCommit: { commitId: "target2" }, commonRefCommit: { commitId: "common2" } });
+      mockGitApi.getPullRequestIterationChanges.mockResolvedValue({ changeEntries: [] });
+
+      const result = await handler({ action: "get", repositoryId, pullRequestId: 123, project: "test-project", includeChangedFiles: true, iterationId: 2, top: 10, skip: 5 });
+
+      expect(mockGitApi.getPullRequestIteration).toHaveBeenCalledWith(repositoryId, 123, 2, "test-project");
+      expect(mockGitApi.getPullRequestIterations).not.toHaveBeenCalled();
+      expect(mockGitApi.getPullRequestIterationChanges).toHaveBeenCalledWith(repositoryId, 123, 2, "test-project", 10, 5);
+      const resultData = parseSpotlightedPullRequest(result.content[0].text) as Record<string, unknown>;
+      expect(resultData.changedFilesSummary).toEqual({
+        changeEntries: [],
+        fileCount: 0,
+        firstComparingIteration: 0,
+        secondComparingIteration: 2,
+        sourceRefCommitId: "source2",
+        targetRefCommitId: "target2",
+        commonRefCommitId: "common2",
+      });
+    });
+
+    it("should require includeChangedFiles when iterationId is provided", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      const [, , , handler] = call;
+
+      const result = await handler({ action: "get", repositoryId, pullRequestId: 123, iterationId: 2 });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("includeChangedFiles is required when iterationId is provided");
+      expect(mockGitApi.getPullRequest).not.toHaveBeenCalled();
+    });
+
+    it("should validate iteration IDs as positive integers", () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      const [, , schema] = call;
+      const input = { action: "get", repositoryId, pullRequestId: 123, includeChangedFiles: true };
+
+      expect(z.object(schema).safeParse({ ...input, iterationId: "2" }).success).toBe(true);
+      expect(z.object(schema).safeParse({ ...input, iterationId: 0 }).success).toBe(false);
+      expect(z.object(schema).safeParse({ ...input, iterationId: 1.5 }).success).toBe(false);
+    });
+
+    it("should return an error when the requested iteration cannot be found", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequest.mockResolvedValue({ pullRequestId: 123 });
+      mockGitApi.getPullRequestIteration.mockResolvedValue(undefined);
+
+      const result = await handler({ action: "get", repositoryId, pullRequestId: 123, includeChangedFiles: true, iterationId: 2 });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Pull request iteration 2 not found");
+      expect(mockGitApi.getPullRequestIterationChanges).not.toHaveBeenCalled();
+      expect(mockGitApi.getPullRequestIterations).not.toHaveBeenCalled();
+    });
+
+    it("should return errors from the requested iteration lookup", async () => {
+      configureRepoTools(server, tokenProvider, connectionProvider, userAgentProvider);
+      const call = (server.tool as jest.Mock).mock.calls.find(([toolName]) => toolName === REPO_TOOLS.repo_pull_request);
+      const [, , , handler] = call;
+      mockGitApi.getPullRequest.mockResolvedValue({ pullRequestId: 123 });
+      mockGitApi.getPullRequestIteration.mockRejectedValue(new Error("Iteration lookup failed"));
+
+      const result = await handler({ action: "get", repositoryId, pullRequestId: 123, includeChangedFiles: true, iterationId: 2 });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Iteration lookup failed");
+      expect(mockGitApi.getPullRequestIterationChanges).not.toHaveBeenCalled();
     });
 
     it("should not fetch changed files when includeChangedFiles is false", async () => {
